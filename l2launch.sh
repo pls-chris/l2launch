@@ -26,6 +26,7 @@
 #   l2launch.sh --add L2Dion ~/Games/L2Dion   put a client in the server list (once)
 #   l2launch.sh --list                        the server list (started without a client too)
 #   l2launch.sh --name L2Dion                 play it — any command works after --name X
+#   l2launch.sh L2Dion                        the same, shorter (l2launch.sh L2Dion --box 2 ...)
 #   l2launch.sh --remove L2Dion               off the list (prefix and settings stay)
 #   l2launch.sh --client ~/Games/L2Dion --name L2Dion   without the list
 #   (or L2_CLIENT=... L2_NAME=... l2launch.sh). Same name = same prefix and settings as a
@@ -73,7 +74,7 @@
 #        ~/.local/share/umu/      (Steam Linux Runtime, downloaded by umu-run)
 set -euo pipefail
 
-L2LAUNCH_VERSION="1.7.0"
+L2LAUNCH_VERSION="1.7.1"
 
 GE_VER="GE-Proton9-27"
 GE_URL="https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${GE_VER}/${GE_VER}.tar.gz"
@@ -108,7 +109,10 @@ while [ $# -gt 0 ]; do
                   OPT_NAME="$2"; shift 2 ;;
         --client) [ -d "${2:-}" ] || { echo "use --client <client folder> (an existing folder)" >&2; exit 1; }
                   OPT_CLIENT="$2"; shift 2 ;;
-        *)        break ;;
+        -*|"")    break ;;
+        *)        # a plain word = the server name: "l2launch L2Dion" = "l2launch --name L2Dion"
+                  [ -z "$OPT_NAME" ] || [ "$OPT_NAME" = "${L2_NAME:-}" ] || break
+                  OPT_NAME="$1"; shift ;;
     esac
 done
 # Name: --name, else the script's file name (l2myserver.sh -> l2myserver).

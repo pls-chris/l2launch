@@ -98,6 +98,7 @@ l2launch.sh --add L2Dion ~/Games/L2Dion        # once per client
 l2launch.sh --add L2Nostos ~/Games/L2Nostos
 l2launch.sh --list                             # your servers, their folders, what runs
 l2launch.sh --name L2Dion                      # play, from any folder
+l2launch.sh L2Dion                             # the same, shorter
 l2launch.sh --name L2Dion --fps 144            # every command works after --name
 l2launch.sh --name L2Dion --exe system/l2.exe  # exe by hand, if it isn't found (default auto)
 l2launch.sh --name L2Dion --desktop            # menu entry "L2Dion"
