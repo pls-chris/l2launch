@@ -9,6 +9,7 @@ Start a **Lineage II** client on Linux **without Steam**, on any distro, with on
 - **Frame limit** (default 60), fps counter, MangoHud, application-menu entry.
 - **Colour fix** (optional, vkBasalt): more saturation and contrast plus light sharpening for the pale look of old L2 clients, one key switches it on/off in game.
 - **Server updater** (optional): run the client's own `Updater.exe` once with `--update`, or use it as the launcher with `--updater launch`.
+- **Server list** (optional): one script for all your clients, `--add` once, then `--name <server>` from anywhere.
 - **`--check`** tells you what your PC is missing before anything is downloaded.
 
 Written for the L2Nostos server (Classic 2.0 Saviors, First Age client), usable for other L2 clients of the same generation.
@@ -88,13 +89,26 @@ The **file name** of the script decides everything that belongs to one client:
 
 Only letters and digits count in the name (`l2-dion.sh` becomes `l2dion`).
 
-**One script for all clients** (since 1.6.0): instead of a copy per folder, give the folder and the name in front of the command. It's the same client as the renamed copy (same prefix, settings, window class):
+### One script for all clients: the server list
+
+Since 1.7.0 the script doesn't have to be in the client folder. Keep one `l2launch.sh` anywhere (for example `~/.local/bin/`), register your clients once, and start them by name:
 
 ```bash
-l2launch.sh --client ~/Games/L2Dion --name L2Dion            # = ~/Games/L2Dion/L2Dion.sh
-l2launch.sh --client ~/Games/L2Dion --name L2Dion --desktop  # menu entry keeps both
-L2_CLIENT=~/Games/L2Dion L2_NAME=L2Dion l2launch.sh --check  # same with variables
+l2launch.sh --add L2Dion ~/Games/L2Dion        # once per client
+l2launch.sh --add L2Nostos ~/Games/L2Nostos
+l2launch.sh --list                             # your servers, their folders, what runs
+l2launch.sh --name L2Dion                      # play, from any folder
+l2launch.sh --name L2Dion --fps 144            # every command works after --name
+l2launch.sh --name L2Dion --exe system/l2.exe  # exe by hand, if it isn't found (default auto)
+l2launch.sh --name L2Dion --desktop            # menu entry "L2Dion"
+l2launch.sh --remove L2Dion                    # off the list; prefix and settings stay
 ```
+
+- The list is `~/.config/l2launch/clients.conf` (`Name=/client/folder` per line).
+- **Same name = same client** as a renamed copy: `--add L2Dion …` uses the prefix and settings that `L2Dion.sh` already made. Copies in client folders keep working.
+- Started without `--name` and without a client next to it, the script shows the list.
+- Moved a client folder? `--add` it again with the new folder; the menu entry keeps working (it has only the name).
+- Without the list: `l2launch.sh --client ~/Games/L2Dion --name L2Dion …`, or `L2_CLIENT=… L2_NAME=…`.
 
 ---
 
@@ -284,12 +298,12 @@ Players then need nothing else from you for Linux.
 A front end (the coming GTK app) or your own scripts can drive the launcher without reading text. Add `--json` anywhere on the line:
 
 ```bash
-l2launch.sh --client ~/Games/L2Dion --name L2Dion --check --json
-l2launch.sh --client ~/Games/L2Dion --name L2Dion --status --json      # {"running":[1,2], ...}
-l2launch.sh --client ~/Games/L2Dion --name L2Dion --fps 144 --json     # answers with the new settings
+l2launch.sh --name L2Dion --check --json
+l2launch.sh --name L2Dion --status --json      # {"running":[1,2], ...}
+l2launch.sh --name L2Dion --fps 144 --json     # answers with the new settings
 ```
 
-Every answer is one JSON object on stdout with `ok`, `version`, `name`, `title`, `client`, `exe`, the command's own fields and `messages` (`[{"level":"info|warn|error","text":...}]`). An error gives `"ok":false`, an `error` text and exit code 1. `--check --json` has a `checks` object (`arch`, `python`, `download`, `tools`, `userns`, `vulkan`, `exe_bits`, `vkbasalt64`, `vkbasalt32`, `local_d3d9`, `updater`, `updater_dotnet`, `disk_free_mb`) plus `proton` (path or empty), `umu` and `runtime` (already downloaded or not). For starting the game use the text output (no colour codes when it is not a terminal; `NO_COLOR=1` also turns them off) and `last-run.log`.
+Every answer is one JSON object on stdout with `ok`, `version`, `name`, `title`, `client`, `exe`, the command's own fields and `messages` (`[{"level":"info|warn|error","text":...}]`). An error gives `"ok":false`, an `error` text and exit code 1. `--check --json` has a `checks` object (`arch`, `python`, `download`, `tools`, `userns`, `vulkan`, `exe_bits`, `vkbasalt64`, `vkbasalt32`, `local_d3d9`, `updater`, `updater_dotnet`, `disk_free_mb`) plus `proton` (path or empty), `umu` and `runtime` (already downloaded or not). `--list --json` (also `--add`, `--remove`) gives `clients`: `[{"name","id","title","client","exists","running":[...]}]`. For starting the game use the text output (no colour codes when it is not a terminal; `NO_COLOR=1` also turns them off) and `last-run.log`.
 
 ---
 

@@ -19,11 +19,17 @@
 #   ./l2myserver.sh --box 2          exactly window 2 (--box 2 --kill, --box 2 --desktop ...)
 #   ./l2myserver.sh --multi off      only one window: a 2nd start says "already running"
 #   ./l2myserver.sh --status         which windows of this client run
+#   ./l2myserver.sh --exe system/l2.exe   the client's exe by hand (default: auto)
 #   ./l2myserver.sh --version
 #
-# One script for many clients (what the GUI does), in front of any command:
-#   l2launch.sh --client ~/Games/L2Dion --name L2Dion   same as a copy named L2Dion.sh in that folder
-#   (or L2_CLIENT=... L2_NAME=... l2launch.sh)
+# One script for many clients, from any folder (what the GUI does):
+#   l2launch.sh --add L2Dion ~/Games/L2Dion   put a client in the server list (once)
+#   l2launch.sh --list                        the server list (started without a client too)
+#   l2launch.sh --name L2Dion                 play it — any command works after --name X
+#   l2launch.sh --remove L2Dion               off the list (prefix and settings stay)
+#   l2launch.sh --client ~/Games/L2Dion --name L2Dion   without the list
+#   (or L2_CLIENT=... L2_NAME=... l2launch.sh). Same name = same prefix and settings as a
+#   copy named L2Dion.sh in that folder.
 # For programs: --json makes --check, --settings, --status, --version and the setting
 # commands answer with one JSON object on stdout. No colour codes when the output is
 # not a terminal, or with NO_COLOR=1.
@@ -67,7 +73,7 @@
 #        ~/.local/share/umu/      (Steam Linux Runtime, downloaded by umu-run)
 set -euo pipefail
 
-L2LAUNCH_VERSION="1.6.0"
+L2LAUNCH_VERSION="1.7.0"
 
 GE_VER="GE-Proton9-27"
 GE_URL="https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${GE_VER}/${GE_VER}.tar.gz"
@@ -105,15 +111,57 @@ while [ $# -gt 0 ]; do
         *)        break ;;
     esac
 done
-CLIENT="$(readlink -f "${OPT_CLIENT:-$(dirname "$SELF")}")"
 # Name: --name, else the script's file name (l2myserver.sh -> l2myserver).
 # NAME keeps only a-z 0-9 (umu needs that for the window class).
-BASE="${OPT_NAME:-$(basename "$SELF" .sh)}"
-BASE="$(printf '%s' "$BASE" | tr -cd 'A-Za-z0-9 ._-' | cut -c1-40)"
-NAME="$(printf '%s' "$BASE" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')"
+clean_name() { printf '%s' "$1" | tr -cd 'A-Za-z0-9 ._-' | cut -c1-40; }
+norm_name()  { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9'; }
+BASE="$(clean_name "${OPT_NAME:-$(basename "$SELF" .sh)}")"
+NAME="$(norm_name "$BASE")"
 [ -n "$NAME" ] || NAME="l2launch"
 [ -n "$BASE" ] || BASE="$NAME"
 LABEL="$BASE"            # replaced by the saved --title below
+
+# The server list (--add / --remove / --list): one "Name=/client/folder" line per client.
+# With it, --name alone finds the client folder, so the script can live anywhere.
+REG="${XDG_CONFIG_HOME:-$HOME/.config}/l2launch/clients.conf"
+reg_lines() {  # the name=folder lines
+    [ -f "$REG" ] || return 0
+    grep -v '^[[:space:]]*#' "$REG" | grep '=' || true
+}
+reg_get() {  # name -> its folder (names compare like NAME: lowercase, a-z 0-9)
+    local want line; want=$(norm_name "$1")
+    while IFS= read -r line; do
+        [ "$(norm_name "${line%%=*}")" = "$want" ] && { echo "${line#*=}"; return 0; }
+    done < <(reg_lines)
+    return 1
+}
+reg_name() {  # name -> the name as written in the list
+    local want line; want=$(norm_name "$1")
+    while IFS= read -r line; do
+        [ "$(norm_name "${line%%=*}")" = "$want" ] && { echo "${line%%=*}"; return 0; }
+    done < <(reg_lines)
+    return 1
+}
+reg_write() {  # name folder — add or replace (folder empty = remove)
+    local want line tmp; want=$(norm_name "$1")
+    mkdir -p "$(dirname "$REG")"
+    tmp=$(mktemp "$REG.XXXXXX")
+    {
+        echo "# l2launch server list — change with l2launch.sh --add / --remove"
+        while IFS= read -r line; do
+            [ "$(norm_name "${line%%=*}")" = "$want" ] || echo "$line"
+        done < <(reg_lines)
+        [ -z "$2" ] || echo "$1=$2"
+    } > "$tmp"
+    mv "$tmp" "$REG"
+}
+
+REG_HIT=0
+if [ -z "$OPT_CLIENT" ] && [ -n "$OPT_NAME" ] && OPT_CLIENT=$(reg_get "$NAME"); then
+    REG_HIT=1
+    BASE="$(reg_name "$NAME")"
+fi
+CLIENT="$(readlink -f "${OPT_CLIENT:-$(dirname "$SELF")}")"
 
 SHARE="${XDG_DATA_HOME:-$HOME/.local/share}"
 TOOLS="$SHARE/l2launch"                 # Proton + umu, shared by every copy
@@ -176,7 +224,7 @@ SETTINGS_PENDING=0
 json_settings() {  # --json answer of --settings and of every setting command
     local k out="" sep=""
     for k in TITLE:"$BASE" FPS:60 HUD:off MANGOHUD:off VKBASALT:off SATURATION:1.05 CONTRAST:1.05 \
-             SHARPNESS:0.3 VKBKEY:Delete MULTI:on UPDATER:off UPDATER_EXE:auto LOCAL_D3D9:on; do
+             SHARPNESS:0.3 VKBKEY:Delete MULTI:on UPDATER:off UPDATER_EXE:auto LOCAL_D3D9:on EXE:auto; do
         out+="$sep$(json_str "${k%%:*}"):$(json_str "$(conf_get "${k%%:*}" "${k#*:}")")"
         sep=","
     done
@@ -205,7 +253,11 @@ conf_get() {  # key default — plain KEY=value lines, the file is never execute
 conf_set() {  # key value
     mkdir -p "$(dirname "$CONF")"
     [ -f "$CONF" ] || printf '# l2launch settings for %s — change with %s --fps / --hud / --vkbasalt / --updater / --local-d3d9 / --title ... (see --help)\n' "$NAME" "$(basename "$SELF")" > "$CONF"
-    if grep -q "^$1=" "$CONF"; then sed -i "s/^$1=.*/$1=$2/" "$CONF"; else echo "$1=$2" >> "$CONF"; fi
+    # no sed with the value in it: a value with / (paths) would break the s/// command
+    local tmp; tmp=$(mktemp "$CONF.XXXXXX")
+    grep -v "^$1=" "$CONF" > "$tmp" || true
+    echo "$1=$2" >> "$tmp"
+    mv "$tmp" "$CONF"
 }
 
 onoff() {  # normalise on/off/1/0/yes/no -> on|off, empty = invalid
@@ -253,6 +305,8 @@ settings() {
     echo "  MULTI    = $(conf_get MULTI on)   (next start opens another window)"
     echo "  UPDATER  = $(conf_get UPDATER off)   (exe: $(conf_get UPDATER_EXE auto))"
     echo "  LOCAL_D3D9 = $(conf_get LOCAL_D3D9 on)   (off = a d3d9.dll next to L2.exe is moved aside before every start)"
+    echo "  EXE      = $(conf_get EXE auto)   (found: ${EXE:-none})"
+    echo "  CLIENT   = $CLIENT$([ "$REG_HIT" = 1 ] && echo "   (from the server list)")"
 }
 
 TITLE="$(conf_get TITLE "$BASE")"
@@ -266,8 +320,15 @@ use_box() {  # "" = window 1, 2-9 = boxes
 use_box "$BOX"
 
 find_exe() {  # system/L2.exe, any case (some clients ship l2.exe);
-              # EU clients keep it in system-eu/ (their l2.ini says ../System-eu)
-    local d f
+              # EU clients keep it in system-eu/ (their l2.ini says ../System-eu).
+              # --exe <file> (saved as EXE) sets it by hand: relative to the client folder or absolute
+    local d f want
+    want=$(conf_get EXE auto)
+    if [ "$want" != auto ]; then
+        [ "${want#/}" != "$want" ] || want="$CLIENT/$want"
+        [ -f "$want" ] && echo "$want"
+        return 0
+    fi
     for d in "$CLIENT"/[Ss]ystem "$CLIENT"/[Ss]ystem-*; do
         [ -d "$d" ] || continue
         for f in "$d"/*; do
@@ -382,7 +443,18 @@ check() {
         fi
     fi
 
-    [ -n "$EXE" ] || { warn "no system/L2.exe (or system-eu/L2.exe) in $CLIENT — put this script in the client folder"; bad=1; }
+    if [ -z "$EXE" ]; then
+        bad=1
+        if [ "$(conf_get EXE auto)" != auto ]; then
+            warn "the exe set with --exe ($(conf_get EXE auto)) does not exist in $CLIENT — fix it: --exe <file> or --exe auto"
+        elif [ -n "$OPT_NAME" ] && [ "$REG_HIT" = 0 ] && [ -z "${L2_CLIENT:-${L2NOSTOS_CLIENT:-}}" ] && [ "$CLIENT" = "$(dirname "$SELF")" ]; then
+            warn "$BASE is not in the server list — add it: $(basename "$SELF") --add \"$BASE\" <client folder> (list: --list)"
+        elif [ ! -d "$CLIENT" ]; then
+            warn "client folder $CLIENT does not exist — moved? Register it again: $(basename "$SELF") --add \"$BASE\" <folder>"
+        else
+            warn "no system/L2.exe (or system-eu/L2.exe) in $CLIENT — put this script in the client folder, register the client with --add <name> <folder>, or set the exe with --exe"
+        fi
+    fi
 
     # a d3d9.dll next to L2.exe is loaded instead of DXVK's (e.g. Kegetys' antilag wrapper)
     local d3d; d3d=$(local_d3d9)
@@ -686,12 +758,39 @@ run_umu() {  # args for umu-run
     return $rc
 }
 
-running_boxes() {  # windows of this client that run: "1 3" ...
-    local b out=""
+running_boxes() {  # windows of a client that run: "1 3" ... (default: this client)
+    local data="${1:-$DATA}" b out=""
     for b in "" 2 3 4 5 6 7 8 9; do
-        [ -z "$(running_pids "$DATA/prefix${b:+-box$b}")" ] || out+="${b:-1} "
+        [ -z "$(running_pids "$data/prefix${b:+-box$b}")" ] || out+="${b:-1} "
     done
     echo "${out% }"
+}
+
+list_clients() {  # the server list with folder, title and running windows
+    local line n dir nn title boxes json="" sep="" any=0
+    while IFS= read -r line; do
+        n=${line%%=*} dir=${line#*=} nn=$(norm_name "$n") any=1
+        title=""
+        [ ! -f "${XDG_CONFIG_HOME:-$HOME/.config}/$nn/launcher.conf" ] || \
+            title=$(sed -n 's/^TITLE=//p' "${XDG_CONFIG_HOME:-$HOME/.config}/$nn/launcher.conf" | tail -n 1)
+        boxes=$(running_boxes "$SHARE/$nn")
+        if [ "$JSON" = 1 ]; then
+            local b list="" s2=""
+            for b in $boxes; do list+="$s2$b"; s2=","; done
+            json+="$sep{\"name\":$(json_str "$n"),\"id\":$(json_str "$nn"),\"title\":$(json_str "${title:-$n}"),\"client\":$(json_str "$dir"),\"exists\":$(json_bool "$([ -d "$dir" ] && echo 1)"),\"running\":[$list]}"
+            sep=","
+        else
+            printf '  %-20s %s%s%s\n' "$n" "$dir" "$([ -d "$dir" ] || echo "   (folder missing)")" \
+                "$([ -z "$boxes" ] || echo "   running: window ${boxes// /, }")"
+        fi
+    done < <(reg_lines)
+    if [ "$JSON" = 1 ]; then
+        printf '{"ok":true,"version":%s,"list":%s,"clients":[%s],"messages":%s}\n' \
+            "$(json_str "$L2LAUNCH_VERSION")" "$(json_str "$REG")" "$json" "$(json_msgs)"
+        JSON_DONE=1
+    elif [ "$any" = 0 ]; then
+        echo "  (empty — add one: $(basename "$SELF") --add <name> <client folder>)"
+    fi
 }
 
 status() {
@@ -720,8 +819,14 @@ desktop() {
     icon="${icon:-applications-games}"
     # a client given with --client / --name (one script for many clients) keeps them in the entry
     local exec_opts=""
-    [ "$CLIENT" = "$(dirname "$SELF")" ] || exec_opts+=" --client \"$CLIENT\""
-    [ -z "$OPT_NAME" ] || exec_opts+=" --name \"$BASE\""
+    # (registered clients need only the name: the folder comes from the list, so a moved
+    # client needs only --add again, not a new menu entry)
+    if [ "$REG_HIT" = 1 ]; then
+        exec_opts=" --name \"$BASE\""
+    else
+        [ "$CLIENT" = "$(dirname "$SELF")" ] || exec_opts+=" --client \"$CLIENT\""
+        [ -z "$OPT_NAME" ] || exec_opts+=" --name \"$BASE\""
+    fi
     mkdir -p "$app"
     cat > "$app/$NAME$BOX.desktop" <<EOF
 [Desktop Entry]
@@ -749,6 +854,35 @@ case "${1:-}" in
         fi
         exit 0 ;;
     --status)     status; exit 0 ;;
+    --list)       [ "$JSON" = 1 ] || say "server list ($REG):"; list_clients; exit 0 ;;
+    --add)
+        n=$(clean_name "${2:-}"); dir="${3:-}"
+        [ -n "$(norm_name "$n")" ] && [ -n "$dir" ] || die "use --add <name> <client folder>, e.g. --add L2Dion ~/Games/L2Dion"
+        [ -d "$dir" ] || die "$dir is not a folder"
+        dir=$(readlink -f "$dir")
+        old=$(reg_get "$n" || true)
+        reg_write "$n" "$dir"
+        if [ -n "$old" ] && [ "$old" != "$dir" ]; then say "$n: folder changed ($old -> $dir)"; else say "added $n: $dir"; fi
+        CLIENT="$dir" CONF="${XDG_CONFIG_HOME:-$HOME/.config}/$(norm_name "$n")/launcher.conf"
+        EXE="$(find_exe || true)"
+        [ -n "$EXE" ] || warn "no system/L2.exe (or system-eu/L2.exe) in $dir — set it: $(basename "$SELF") --name \"$n\" --exe <file>"
+        [ ! -d "$SHARE/$(norm_name "$n")" ] || say "uses the existing prefix and settings of $(norm_name "$n")"
+        say "start it from anywhere: $(basename "$SELF") --name \"$n\""
+        list_clients; exit 0 ;;
+    --remove)
+        n=$(reg_name "${2:-}") || die "${2:-(no name)} is not in the server list ($(basename "$SELF") --list)"
+        reg_write "$n" ""
+        say "removed $n from the list. Its prefix and settings stay (~/.local/share/$(norm_name "$n"), ~/.config/$(norm_name "$n")); delete them by hand if you want"
+        list_clients; exit 0 ;;
+    --exe)
+        v="${2:-}"
+        if [ "$v" != auto ]; then
+            [ -n "$v" ] && [[ "$v" != *..* ]] || die "use --exe <file> (relative to the client folder, e.g. system/l2.exe, or a full path) or --exe auto"
+            f="$v"; [ "${f#/}" != "$f" ] || f="$CLIENT/$f"
+            [ -f "$f" ] || die "$f does not exist"
+            case "${f,,}" in *.exe) ;; *) die "$f is not an .exe" ;; esac
+        fi
+        conf_set EXE "$v"; EXE="$(find_exe || true)"; settings; exit 0 ;;
     --title)
         v=$(printf '%s' "${2:-}" | tr -cd 'A-Za-z0-9 ._-' | cut -c1-40)
         [ -n "$v" ] || die "use --title \"My Server\" (letters, digits, space . _ -)"
@@ -837,6 +971,15 @@ case "${1:-}" in
     "")           ;;
     *)            die "unknown option $1 (see --help)" ;;
 esac
+
+# Started without a client (the script lives elsewhere, no --name): show the server list
+if [ -z "$EXE" ] && [ -z "$OPT_NAME" ] && [ -z "$OPT_CLIENT" ] && [ -n "$(reg_lines)" ] \
+   && [ "$(conf_get EXE auto)" = auto ]; then
+    [ "$JSON" = 1 ] || say "no client in $CLIENT — your servers:"
+    list_clients
+    [ "$JSON" = 1 ] || say "start one: $(basename "$SELF") --name <name>"
+    exit 1
+fi
 
 # One start per prefix: a second start in the same prefix only waits behind the
 # first one (Proton waits for the running wineserver) and looks like a hang.
