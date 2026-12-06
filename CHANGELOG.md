@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.0 (2026-12-06)
+
+- **Server list:** the script no longer has to live in the client folder. `--add <name> <client folder>` registers a client once (`~/.config/l2launch/clients.conf`, one `Name=folder` line each), then `l2launch.sh --name <name>` starts it from anywhere; every other command works after `--name` too. `--list` shows the list (folder missing? which windows run?), `--remove <name>` takes a client off the list (prefix and settings stay). Names compare like the technical name (`L2ELMORELAB` = `L2ElmoreLab`)
+- Same name = same client: registering `L2ElmoreLab` uses the prefix and settings a copy `L2ElmoreLab.sh` already made, nothing is set up again. Copies in client folders keep working as before
+- Started without a client (no exe next to the script, no `--name`) and with servers in the list: it shows the list instead of an error
+- `--exe <file>`: the client's exe by hand, relative to the client folder or a full path (`--exe auto` = find it as before)
+- `--desktop` for a registered client writes only `--name` into the menu entry, so a moved client needs only `--add` again
+- `--json` for `--list`, `--add`, `--remove` (`clients`: name, id, title, client, exists, running)
+- Clearer messages when a name is not in the list or a registered folder is gone
+- Fix: saving a value with `/` (`--updater-exe bin/Updater.exe`, `--exe system/l2.exe`) broke the settings file (the value went into a `sed s///`)
+
 ## 1.6.0 (2026-12-06)
 
 Hooks for the coming GTK4 front end; the command line works as before.
