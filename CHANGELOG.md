@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.1 (2026-12-06)
+
+- A plain server name works like `--name`: `l2launch.sh L2Dion`, `l2launch.sh L2Dion --box 2`, `l2launch.sh L2Dion --check`
+
 ## 1.7.0 (2026-12-06)
 
 - **Server list:** the script no longer has to live in the client folder. `--add <name> <client folder>` registers a client once (`~/.config/l2launch/clients.conf`, one `Name=folder` line each), then `l2launch.sh --name <name>` starts it from anywhere; every other command works after `--name` too. `--list` shows the list (folder missing? which windows run?), `--remove <name>` takes a client off the list (prefix and settings stay). Names compare like the technical name (`L2ELMORELAB` = `L2ElmoreLab`)
