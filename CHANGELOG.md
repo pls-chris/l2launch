@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0 (2026-12-06)
+
+- **Server updater / launcher.** `--update` runs the client's `Updater.exe` (or `Launcher.exe`, any case; or the file set with `--updater-exe`) once in window 1's prefix, with the client folder as working folder, then exits. Its output goes to `last-update.log`. It refuses while a game window runs, because the updater changes files the game uses
+- `--updater launch`: every start of window 1 opens the updater instead of `L2.exe`, and you start the game with its own button (servers that patch files or log in through their launcher). The game inherits the frame limit, HUD and colour fix. Boxes 2-9 still start `L2.exe` directly. `--updater off` (default) goes back
+- `--check` shows the updater it found and if it is a .NET program (Proton's wine-mono runs those; tested with the ElmoreLab updater)
+- **`--local-d3d9 off`**: some clients ship their own `d3d9.dll` next to `L2.exe` (e.g. Kegetys' antilag wrapper with ElmoreLab Bartz). Wine loads it in front of DXVK and the game window stays black. With `off` it is renamed to `d3d9.dll.l2launch-off` before every start, and while the updater runs (twice a second) in case the updater restores it. `--local-d3d9 on` (default) puts it back. `--check` warns when such a file is there
+- Menu icon: `--desktop` also finds the icon with exactly the script's name (`L2MyServer.png` for `L2MyServer.sh`), not only the lowercase name, and says which icon it used
+- `--kill` and the start check no longer print `/proc/<pid>/environ: No such file or directory` when a process ends between the search and the read (the redirection error came before `2>/dev/null`)
+- README: Proton from Steam's `compatibilitytools.d` in the file table, crash popup on game exit (`TSFImpl::Uninitialize`) in Troubleshooting
+
 ## 1.4.2 (2026-11-27)
 
 - `--kill` and the start check also find Wine processes that stay behind. Closing the terminal ends `L2.exe`, but its wineserver can stay in the prefix; 1.4.1 looked only for the umu-run process, so `--kill` said "not running" and the next start waited behind the old wineserver (looked like a hang). Now every process of the prefix counts (`WINEPREFIX` / `STEAM_COMPAT_DATA_PATH`; Proton runs Wine in `<prefix>/pfx/`)

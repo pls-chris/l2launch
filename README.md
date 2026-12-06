@@ -8,6 +8,7 @@ Start a **Lineage II** client on Linux **without Steam**, on any distro, with on
 - **Own Wine prefix per client.** Rename the script and you have a second, separate client.
 - **Frame limit** (default 60), fps counter, MangoHud, application-menu entry.
 - **Colour fix** (optional, vkBasalt): more saturation and contrast plus light sharpening for the pale look of old L2 clients, one key switches it on/off in game.
+- **Server updater** (optional): run the client's own `Updater.exe` once with `--update`, or use it as the launcher with `--updater launch`.
 - **`--check`** tells you what your PC is missing before anything is downloaded.
 
 Written for the L2Nostos server (Classic 2.0 Saviors, First Age client), usable for other L2 clients of the same generation.
@@ -32,7 +33,7 @@ The first start takes some minutes (about 650 MB download), then every start is 
 ./l2myserver.sh --desktop                     # add it to the application menu
 ```
 
-For a menu icon, put a PNG with the same name next to the script (`l2myserver.png`).
+For a menu icon, put a PNG with the same name next to the script (`l2myserver.png`, or exactly the script's name like `L2MyServer.png`). `--desktop` says which icon it used.
 
 ---
 
@@ -123,6 +124,8 @@ Settings are saved per client and used on every start:
 ./l2myserver.sh --contrast 1.05    # contrast, 1.0 = unchanged (0.5-2.0), default 1.05
 ./l2myserver.sh --sharpness 0.3    # sharpening (AMD CAS), 0 = off (0-1), default 0.3
 ./l2myserver.sh --vkbasalt-key Pause   # key that switches the effect on/off, default Delete
+./l2myserver.sh --updater launch   # start the server's updater instead of L2.exe (see below)
+./l2myserver.sh --local-d3d9 off   # move the client's own d3d9.dll aside (black screen fix, see below)
 ./l2myserver.sh --title "My Server"
 ./l2myserver.sh --settings         # show what is set
 ```
@@ -140,7 +143,38 @@ L2_VKBASALT=off ./l2myserver.sh               # once without the colour fix
 L2_CLIENT=/path/to/client ./l2myserver.sh     # script not inside the client folder
 ```
 
-Other commands: `--box N` (exactly window N, see above), `--kill` (stop all windows, also stuck starts and Wine left behind by a closed terminal), `--winecfg` (Wine settings of this client's prefix), `--reset-prefix` (fresh prefix, the old one is kept aside), `--version`, `--help`.
+Other commands: `--box N` (exactly window N, see above), `--kill` (stop all windows, also stuck starts and Wine left behind by a closed terminal), `--update` (run the server's updater once, see below), `--winecfg` (Wine settings of this client's prefix), `--reset-prefix` (fresh prefix, the old one is kept aside), `--version`, `--help`.
+
+---
+
+## The server's updater / launcher
+
+Many servers ship an `Updater.exe` (or `Launcher.exe`) in the client root, next to `system/`. The script finds it by itself (any case); for another name use `--updater-exe <file>` (`--updater-exe auto` goes back).
+
+```bash
+./l2myserver.sh --update            # run it once: patch the client, close it, done
+./l2myserver.sh --updater launch    # every start opens the updater, its own button starts the game
+./l2myserver.sh --updater off       # default: start L2.exe directly
+```
+
+- It runs in window 1's prefix with the same Proton, and with the client folder as working folder. Its output goes to `~/.local/share/<name>/last-update.log` (`--update`) or `last-run.log` (`--updater launch`).
+- `--update` refuses while a game window runs, because the updater changes files the game uses. `--kill` first.
+- With `--updater launch` the game started by the updater's button gets the same frame limit, HUD and colour fix. The script ends when the game is closed. Boxes 2-9 start `L2.exe` directly, so only window 1 runs the updater.
+- Most of these updaters are **.NET** programs. Proton runs them with its built-in wine-mono, nothing to install. `--check` shows which updater it found and if it is .NET. Don't install the real .NET with winetricks into the prefix: in our test it broke the prefix (`--reset-prefix` fixes that).
+- If the updater shows an error (for example `404 (Not Found)`), that is between the updater and the server. The client still starts with its start button or with `--updater off`.
+
+---
+
+## The client's own d3d9.dll (black screen)
+
+Some clients ship a `d3d9.dll` in their system folder, for example Kegetys' "D3D9 antilag" (with an `antilag.cfg` next to it). Wine loads that file **in front of** DXVK, and the game window stays black (the splash and the sound may still work). `--check` warns when there is one.
+
+```bash
+./l2myserver.sh --local-d3d9 off    # rename it to d3d9.dll.l2launch-off before every start
+./l2myserver.sh --local-d3d9 on     # default: leave it; also puts a moved file back
+```
+
+Nothing is lost: what the antilag wrapper does (frame limit) is done by DXVK (`--fps`). The rename happens before every start and, with an updater, twice a second while the updater runs, because an update can bring the file back. This is the only time the script changes something in the client folder, and only if you set it.
 
 ---
 
@@ -164,7 +198,7 @@ l2myserver.sh
 
 **Why GE-Proton 9 and not 10:** the Classic clients we tested crash at login with Proton 10. 9-27 is the last 9.x, so it is pinned on purpose.
 
-**What it does not do:** it starts `L2.exe` directly. A server's own launcher or updater does not run. If a server needs its launcher (to patch files, or to log in with a token), use that server's own Linux instructions. The script does not change, patch or bypass anything in the client.
+**What it does not do:** by default it starts `L2.exe` directly, and a server's own launcher or updater runs only with `--update` or `--updater launch` (see above). The script does not patch or bypass anything in the client. The only change it can make in the client folder is renaming the client's own `d3d9.dll` with `--local-d3d9 off`.
 
 ---
 
@@ -172,22 +206,27 @@ l2myserver.sh
 
 | Folder | What | Size |
 |---|---|---|
-| `~/.local/share/l2launch/GE-Proton9-27` | Proton (shared) | 1.3 GB |
+| `~/.local/share/l2launch/GE-Proton9-27` | Proton (shared). If Steam already has GE-Proton9-27 in `~/.steam/root/compatibilitytools.d/`, that one is used and this folder stays empty | 1.3 GB |
 | `~/.local/share/l2launch/umu-1.4.4` | umu-run (shared) | 0.5 MB |
 | `~/.local/share/<name>/prefix` | Wine prefix of one client | a few hundred MB |
 | `~/.local/share/<name>/last-run.log` | log of the last start | small |
+| `~/.local/share/<name>/last-update.log` | log of the last `--update` | small |
 | `~/.local/share/umu` | Steam Linux Runtime (shared with other umu games) | under 1 GB |
 | `~/.config/<name>/launcher.conf` | settings of one client | tiny |
 | `~/.config/<name>/vkBasalt.conf`, `colour.cube` | colour fix (written on every start with `--vkbasalt on`) | tiny |
 | `~/.local/share/applications/<name>.desktop` | menu entry (only with `--desktop`) | tiny |
 
-The script never changes the client folder. The game writes its own files there (options, key bindings) like on Windows.
+The script does not change the client folder, except `--local-d3d9 off` (renames `d3d9.dll`). The game and the server's updater write their own files there (options, key bindings, patches) like on Windows.
 
 ---
 
 ## Troubleshooting
 
 **Black screen, or the game closes right away.** Most of the time the 32-bit Vulkan driver is missing. Run `--check`. The log is in `~/.local/share/<name>/last-run.log`.
+
+**Black game window, but the splash showed and the log has no error.** The client has its own `d3d9.dll` in front of DXVK. `--check` warns about it; `--local-d3d9 off` fixes it (see "The client's own d3d9.dll").
+
+**"General protection fault!" when you exit the game** (history starts with `TSFImpl::Uninitialize <- … NCIME …`). Some clients crash in their text-input (IME) part while they shut down under Wine. It comes after the client saved its options, so nothing is lost: press OK. Turning off Wine's text services (`WINEDLLOVERRIDES=msctf=d`) does not help, the same crash then comes at start.
 
 **"user namespaces are blocked" (Ubuntu 24.04 and newer).** AppArmor blocks them, and the runtime container can not start. Fix:
 ```bash
@@ -225,7 +264,7 @@ You can ship the script with your client:
 
 1. Rename it after your server (`l2myserver.sh`) and put it in the client root, next to `system/`.
 2. Add `l2myserver.png` (menu icon).
-3. Tell players to run `./l2myserver.sh --title "My Server"` once, or put a `launcher.conf` note in your guide.
+3. Tell players to run `./l2myserver.sh --title "My Server"` once, or put a `launcher.conf` note in your guide. If your client needs its updater, tell them `--updater launch` (or `--update` before playing); if it ships its own `d3d9.dll`, `--local-d3d9 off`.
 4. Link this README for requirements and troubleshooting.
 
 Players then need nothing else from you for Linux.

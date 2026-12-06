@@ -11,6 +11,8 @@
 #   ./l2myserver.sh --reset-prefix   start with a new prefix (old one is kept aside)
 #   ./l2myserver.sh --kill           stop all windows of this client (also stuck starts and
 #                                    a game whose terminal was closed)
+#   ./l2myserver.sh --update         run the server's updater (Updater.exe / Launcher.exe in the
+#                                    client folder) once, then exit
 #
 # More windows (multibox): start it again — while window 1 runs, the next start
 # opens window 2, then 3 ... (each with its own prefix). Same from the menu entry.
@@ -29,6 +31,11 @@
 #   --contrast 1.05                  vkBasalt contrast, 1.0 = unchanged (0.5-2.0), default 1.05
 #   --sharpness 0.3                  vkBasalt sharpening (CAS), 0 = off (0-1), default 0.3
 #   --multi on|off                   next start opens another window (default on)
+#   --updater launch|off             launch: every start runs the server's updater instead of
+#                                    L2.exe, you press its start button (window 1 only)
+#   --updater-exe Updater.exe        which file is the updater (default: auto)
+#   --local-d3d9 off|on              off: move a d3d9.dll next to L2.exe aside before every start
+#                                    (a server's d3d9 wrapper in front of DXVK = black screen)
 #   --title "My Server"              name in messages and in the menu
 #   --settings                       show the saved settings
 #
@@ -41,17 +48,18 @@
 # checksums checked), keeps its own Wine prefix per client and starts
 # system/L2.exe through umu-run, which runs Proton inside the Steam Linux
 # Runtime container — same behaviour on every distro. A server's own
-# launcher/updater is not used.
+# launcher/updater runs only with --update or --updater launch.
 #
 # Environment variables override the settings for one start:
 #   L2_FPS=off  L2_HUD=on  L2_MANGOHUD=on  L2_VKBASALT=on  L2_CLIENT=/path/to/client
 #
-# Files: ~/.local/share/l2launch/ (Proton, umu — shared)
-#        ~/.local/share/<name>/   (prefix, last-run.log)
+# Files: ~/.local/share/l2launch/ (Proton, umu — shared; GE-Proton9-27 from Steam's
+#                                  compatibilitytools.d is used instead if you have it)
+#        ~/.local/share/<name>/   (prefix, last-run.log, last-update.log)
 #        ~/.local/share/umu/      (Steam Linux Runtime, downloaded by umu-run)
 set -euo pipefail
 
-L2LAUNCH_VERSION="1.4.2"
+L2LAUNCH_VERSION="1.5.0"
 
 GE_VER="GE-Proton9-27"
 GE_URL="https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${GE_VER}/${GE_VER}.tar.gz"
@@ -101,7 +109,7 @@ conf_get() {  # key default — plain KEY=value lines, the file is never execute
 
 conf_set() {  # key value
     mkdir -p "$(dirname "$CONF")"
-    [ -f "$CONF" ] || printf '# l2launch settings for %s — change with %s --fps / --hud / --mangohud / --vkbasalt / --saturation / --contrast / --sharpness / --title\n' "$NAME" "$(basename "$SELF")" > "$CONF"
+    [ -f "$CONF" ] || printf '# l2launch settings for %s — change with %s --fps / --hud / --vkbasalt / --updater / --local-d3d9 / --title ... (see --help)\n' "$NAME" "$(basename "$SELF")" > "$CONF"
     if grep -q "^$1=" "$CONF"; then sed -i "s/^$1=.*/$1=$2/" "$CONF"; else echo "$1=$2" >> "$CONF"; fi
 }
 
@@ -144,6 +152,8 @@ settings() {
     echo "  MANGOHUD = $(conf_get MANGOHUD off)"
     echo "  VKBASALT = $(conf_get VKBASALT off)   (saturation $(conf_get SATURATION 1.05), contrast $(conf_get CONTRAST 1.05), sharpness $(conf_get SHARPNESS 0.3), key $(conf_get VKBKEY Delete))"
     echo "  MULTI    = $(conf_get MULTI on)   (next start opens another window)"
+    echo "  UPDATER  = $(conf_get UPDATER off)   (exe: $(conf_get UPDATER_EXE auto))"
+    echo "  LOCAL_D3D9 = $(conf_get LOCAL_D3D9 on)   (off = a d3d9.dll next to L2.exe is moved aside before every start)"
 }
 
 TITLE="$(conf_get TITLE "$BASE")"
@@ -177,6 +187,21 @@ exe_bits() {  # Windows exe -> 32 / 64 (PE "Machine" field), empty if unknown
     [ -n "$off" ] || return 0
     m=$(od -An -t x2 -j $((off + 4)) -N 2 "$1" 2>/dev/null | tr -d ' ')
     case "$m" in 014c|14c) echo 32 ;; 8664) echo 64 ;; esac
+}
+
+exe_dotnet() {  # Windows exe -> true if it is a .NET program (CLR header = data directory 14)
+    [ -f "$1" ] || return 1
+    local off magic dd rva
+    off=$(od -An -t u4 -j 60 -N 4 "$1" 2>/dev/null | tr -d ' ')
+    [ -n "$off" ] || return 1
+    magic=$(od -An -t x2 -j $((off + 24)) -N 2 "$1" 2>/dev/null | tr -d ' ')
+    case "$magic" in
+        010b|10b) dd=$((off + 24 + 96)) ;;     # PE32
+        020b|20b) dd=$((off + 24 + 112)) ;;    # PE32+
+        *) return 1 ;;
+    esac
+    rva=$(od -An -t u4 -j $((dd + 14 * 8)) -N 4 "$1" 2>/dev/null | tr -d ' ')
+    [ -n "$rva" ] && [ "$rva" != 0 ]
 }
 
 elf_bits() {  # Linux library -> 32 / 64 (ELF class byte)
@@ -252,6 +277,27 @@ check() {
 
     [ -n "$EXE" ] || { warn "no system/L2.exe (or system-eu/L2.exe) in $CLIENT — put this script in the client folder"; bad=1; }
 
+    # a d3d9.dll next to L2.exe is loaded instead of DXVK's (e.g. Kegetys' antilag wrapper)
+    local d3d; d3d=$(local_d3d9)
+    if [ -n "$d3d" ]; then
+        if [ "$(onoff "$(conf_get LOCAL_D3D9 on)")" = off ]; then
+            say "${d3d#"$CLIENT"/}: moved aside before every start (--local-d3d9 off)"
+        else
+            warn "${d3d#"$CLIENT"/} is the client's own D3D9 wrapper, loaded in front of DXVK."
+            warn "  If the game window stays black: ./$(basename "$SELF") --local-d3d9 off"
+        fi
+    fi
+
+    # the server's updater/launcher (only used with --update / --updater launch)
+    if [ "${CHECK_ONLY:-0}" = 1 ]; then
+        local upd; upd=$(find_updater)
+        if [ -n "$upd" ]; then
+            say "updater: ${upd#"$CLIENT"/}$(exe_dotnet "$upd" && echo " (.NET, runs with Proton's wine-mono)") — setting --updater $(conf_get UPDATER off)"
+        elif [ "$(conf_get UPDATER off)" != off ]; then
+            warn "--updater $(conf_get UPDATER off) is set, but no updater was found in $CLIENT"
+        fi
+    fi
+
     mkdir -p "$DATA" "$TOOLS"
     local free; free=$(df -Pm "$TOOLS" | awk 'NR==2 {print $4}')
     [ "${free:-0}" -ge 3000 ] || warn "less than 3 GB free in $TOOLS (Proton + runtime + prefix need ~2.5 GB)"
@@ -314,7 +360,9 @@ running_pids() {  # processes of this user that run in a prefix (default: this b
     local -a env
     for pid in $(pgrep -u "$(id -u)" -f -- 'umu-run|wineserver|\.[Ee][Xx][Ee]' 2>/dev/null); do
         env=()
-        mapfile -d '' -t env < "/proc/$pid/environ" 2>/dev/null || continue
+        # braces: a process that ended since pgrep makes the < fail, and that message
+        # comes before a 2>/dev/null written after it
+        { mapfile -d '' -t env < "/proc/$pid/environ"; } 2>/dev/null || continue
         for v in "${env[@]}"; do
             case "$v" in
                 "WINEPREFIX=$want"|"WINEPREFIX=$want/"|"STEAM_COMPAT_DATA_PATH=$want"|"STEAM_COMPAT_DATA_PATH=$want/")
@@ -406,6 +454,73 @@ vkb_prepare() {  # writes vkBasalt.conf + a colour LUT next to the settings, pri
     echo "$dir/vkBasalt.conf"
 }
 
+# ── the client's own d3d9.dll and the server's updater ─────────────────────
+local_d3d9() {  # a d3d9.dll next to L2.exe (any case), empty if none. Wine loads it before
+                # DXVK's; some servers ship a wrapper (Kegetys' antilag) that stays black there
+    local f
+    [ -n "$EXE" ] || return 0
+    for f in "$(dirname "$EXE")"/*; do
+        case "${f##*/}" in [Dd]3[Dd]9.[Dd][Ll][Ll]) echo "$f"; return 0 ;; esac
+    done
+    return 0
+}
+
+d3d9_aside() {  # --local-d3d9 off: rename it to <name>.l2launch-off (a newer copy replaces an older one)
+    [ "$(onoff "$(conf_get LOCAL_D3D9 on)")" = off ] || return 0
+    local f; f=$(local_d3d9)
+    [ -n "$f" ] || return 0
+    mv -f "$f" "$f.l2launch-off" && say "moved ${f#"$CLIENT"/} aside (--local-d3d9 off), DXVK draws the game"
+}
+
+d3d9_back() {  # --local-d3d9 on: put a file this script moved aside back
+    local f
+    [ -n "$EXE" ] || return 0
+    [ -z "$(local_d3d9)" ] || return 0
+    for f in "$(dirname "$EXE")"/*.l2launch-off; do
+        case "${f##*/}" in [Dd]3[Dd]9.[Dd][Ll][Ll].l2launch-off)
+            mv "$f" "${f%.l2launch-off}" && say "put $(basename "${f%.l2launch-off}") back (it was moved aside by --local-d3d9 off)"
+            return 0 ;;
+        esac
+    done
+    return 0
+}
+
+find_updater() {  # the server's updater/launcher in the client root, empty if none
+    local want f p
+    want=$(conf_get UPDATER_EXE auto)
+    if [ "$want" != auto ]; then
+        [ -f "$CLIENT/$want" ] && echo "$CLIENT/$want"
+        return 0
+    fi
+    for p in '[Uu]pdater.[Ee][Xx][Ee]' '[Ll]auncher.[Ee][Xx][Ee]'; do
+        for f in "$CLIENT"/*; do
+            # shellcheck disable=SC2254
+            case "${f##*/}" in $p) [ -f "$f" ] && { echo "$f"; return 0; } ;; esac
+        done
+    done
+    return 0
+}
+
+any_running() {  # true if any window of this client runs
+    local b
+    for b in "" 2 3 4 5 6 7 8 9; do
+        [ -z "$(running_pids "$DATA/prefix${b:+-box$b}")" ] || return 0
+    done
+    return 1
+}
+
+run_updater() {  # updater_exe log — window 1's prefix, client root as working folder
+    local upd="$1"
+    RUN_DIR="$CLIENT" RUN_WHAT="the updater (${upd#"$CLIENT"/})"
+    LOG="$2"
+    # while it runs, a d3d9.dll it brings back is moved aside again (--local-d3d9 off)
+    WATCH_D3D9=1
+    if exe_dotnet "$upd" && [ ! -d "$PREFIX/pfx" ]; then
+        say "the updater is a .NET program: Proton sets up wine-mono in the new prefix first, give it a minute"
+    fi
+    run_umu "$upd"
+}
+
 # ── run ─────────────────────────────────────────────────────────────────────
 run_umu() {  # args for umu-run
     local proton; proton=$(find_proton) || die "Proton not found"
@@ -434,13 +549,24 @@ run_umu() {  # args for umu-run
     fi
 
     mkdir -p "$PREFIX"
-    cd "$(dirname "$EXE")"     # system/ or system-eu/ — the game expects its own folder as cwd
+    # the game expects its own folder (system/ or system-eu/) as cwd, an updater the client root
+    cd "${RUN_DIR:-$(dirname "$EXE")}"
     [ -d "${XDG_DATA_HOME:-$HOME/.local/share}/umu/steamrt3" ] || \
         say "first start: umu-run downloads the Steam Linux Runtime (~200 MB), this takes some minutes"
-    say "starting (fps limit: ${DXVK_FRAME_RATE:-off}), log: $LOG"
+    say "starting ${RUN_WHAT:-}${RUN_WHAT:+ }(fps limit: ${DXVK_FRAME_RATE:-off}), log: $LOG"
+    # --local-d3d9 off + updater: an updater that restores d3d9.dll and then starts the game
+    # itself would bring the black screen back, so look for it twice a second while it runs.
+    # The loop runs in the background (umu-run stays in the foreground for Ctrl+C) and ends
+    # with this script.
+    local watch=""
+    if [ "${WATCH_D3D9:-0}" = 1 ] && [ "$(onoff "$(conf_get LOCAL_D3D9 on)")" = off ]; then
+        ( while kill -0 $$ 2>/dev/null; do d3d9_aside; sleep 0.5; done ) &
+        watch=$!
+    fi
     set +e
     python3 "$UMU" "$@" >"$LOG" 2>&1
     local rc=$?
+    [ -z "$watch" ] || kill "$watch" 2>/dev/null
     set -e
     if [ $rc -ne 0 ]; then
         warn "exited with code $rc — last lines of $LOG:"
@@ -451,9 +577,13 @@ run_umu() {  # args for umu-run
 
 desktop() {
     local app="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-    local icon="$CLIENT/$NAME$BOX.png"           # l2myserver2.png for --box 2 ...
-    [ -f "$icon" ] || icon="$CLIENT/$NAME.png"
-    [ -f "$icon" ] || icon="applications-games"
+    # icon: <name>2.png for --box 2 ..., else <name>.png — the lowercase name (l2myserver.png)
+    # or exactly the script's name (L2MyServer.png for L2MyServer.sh)
+    local icon="" f
+    for f in "$CLIENT/$NAME$BOX.png" "$CLIENT/$BASE$BOX.png" "$CLIENT/$NAME.png" "$CLIENT/$BASE.png"; do
+        [ -f "$f" ] && { icon="$f"; break; }
+    done
+    icon="${icon:-applications-games}"
     mkdir -p "$app"
     cat > "$app/$NAME$BOX.desktop" <<EOF
 [Desktop Entry]
@@ -466,7 +596,7 @@ Icon=$icon
 Terminal=false
 Categories=Game;
 EOF
-    say "menu entry: $app/$NAME$BOX.desktop"
+    say "menu entry: $app/$NAME$BOX.desktop (icon: ${icon#"$CLIENT"/})"
 }
 
 case "${1:-}" in
@@ -492,6 +622,43 @@ case "${1:-}" in
     --hud|--mangohud|--multi|--vkbasalt)
         v=$(onoff "${2:-}"); [ -n "$v" ] || die "use $1 on or $1 off"
         k=${1#--}; conf_set "${k^^}" "$v"; settings; exit 0 ;;
+    --local-d3d9)
+        v=$(onoff "${2:-}"); [ -n "$v" ] || die "use --local-d3d9 off (move a d3d9.dll next to L2.exe aside before every start) or --local-d3d9 on (leave it, default)"
+        conf_set LOCAL_D3D9 "$v"; settings
+        f=$(local_d3d9)
+        if [ "$v" = on ]; then d3d9_back
+        elif [ -n "$f" ]; then say "${f#"$CLIENT"/} is moved aside at the next start"; fi
+        exit 0 ;;
+    --updater)
+        case "${2:-}" in
+            launch|on) v=launch ;;
+            off) v=off ;;
+            *) die "use --updater launch (every start runs the server's updater, you press its start button) or --updater off" ;;
+        esac
+        conf_set UPDATER "$v"; settings
+        if [ "$v" = launch ] && [ -z "$(find_updater)" ]; then
+            warn "no updater found in $CLIENT (Updater.exe / Launcher.exe) — set it with --updater-exe <file>"
+        fi
+        exit 0 ;;
+    --updater-exe)
+        v="${2:-}"
+        if [ "$v" != auto ]; then
+            [[ "$v" =~ ^[A-Za-z0-9._\ /-]+$ ]] && [[ "$v" != *..* ]] && [ "${v#/}" = "$v" ] || \
+                die "use --updater-exe <file in the client folder> (e.g. Updater.exe) or --updater-exe auto"
+            [ -f "$CLIENT/$v" ] || die "$CLIENT/$v does not exist"
+        fi
+        conf_set UPDATER_EXE "$v"; settings; exit 0 ;;
+    --update)
+        [ "$BOX_SET" = 0 ] || die "the updater runs only in window 1's prefix: ./$(basename "$SELF") --update"
+        check || die "fix the warnings above first"
+        upd=$(find_updater)
+        [ -n "$upd" ] || die "no updater found in $CLIENT (Updater.exe / Launcher.exe) — set it with --updater-exe <file>"
+        ! any_running || die "close the game first (all windows), the updater changes files it uses: ./$(basename "$SELF") --kill"
+        get_proton; get_umu
+        d3d9_aside
+        run_updater "$upd" "$DATA/last-update.log" && rc=0 || rc=$?
+        d3d9_aside
+        exit "$rc" ;;
     --check)      CHECK_ONLY=1; check && say "all checks OK" || die "fix the warnings above first"; exit 0 ;;
     --desktop)    desktop; exit 0 ;;
     --reset-prefix)
@@ -520,4 +687,17 @@ fi
 check || die "fix the warnings above first (./$(basename "$SELF") --check)"
 get_proton
 get_umu
+d3d9_aside
+
+# --updater launch: window 1 starts the server's updater, and its start button starts the
+# game in the same prefix (umu-run waits until the game is closed too). Boxes start L2.exe.
+if [ -z "$BOX" ] && [ "$(conf_get UPDATER off)" = launch ]; then
+    upd=$(find_updater)
+    if [ -n "$upd" ]; then
+        run_updater "$upd" "$LOG" && rc=0 || rc=$?
+        d3d9_aside
+        exit "$rc"
+    fi
+    warn "--updater launch is set, but no updater was found in $CLIENT — starting L2.exe"
+fi
 run_umu "$EXE"
