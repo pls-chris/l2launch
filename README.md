@@ -1,40 +1,84 @@
 # l2launch
 
-Start a **Lineage II** client on Linux **without Steam**, on any distro, with one script.
+Start a **Lineage II** client on Linux **without Steam**, on any distro.
 
 - No Wine, Proton, Lutris or Steam to install. The first start downloads everything into your home folder.
 - **GE-Proton9-27** and **umu-launcher 1.4.4**, pinned. Every download is checked against a checksum written in the script.
 - Proton runs inside Valve's **Steam Linux Runtime** container, so it behaves the same on Arch, Debian/Ubuntu, Fedora, openSUSE and SteamOS.
-- **Own Wine prefix per client.** Rename the script and you have a second, separate client.
+- **One launcher for all your servers:** register each client once, then `l2launch <server>` from anywhere. Every server has its own Wine prefix and settings.
+- **Several windows** of one client (multibox): just start it again.
 - **Frame limit** (default 60), fps counter, MangoHud, application-menu entry.
 - **Colour fix** (optional, vkBasalt): more saturation and contrast plus light sharpening for the pale look of old L2 clients, one key switches it on/off in game.
 - **Server updater** (optional): run the client's own `Updater.exe` once with `--update`, or use it as the launcher with `--updater launch`.
-- **Server list** (optional): one script for all your clients, `--add` once, then `--name <server>` from anywhere.
 - **`--check`** tells you what your PC is missing before anything is downloaded.
 
 Written for the L2Nostos server (Classic 2.0 Saviors, First Age client), usable for other L2 clients of the same generation.
 
+| Version | State |
+|---|---|
+| **Command line** (`l2launch.sh`) | Available — everything below |
+| **GUI** (GTK4) | Planned — see [GUI](#gui-planned) |
+| **Flatpak** | Planned — see [Flatpak](#flatpak-planned) |
+
 ---
 
-## Quick start
+## Quick start (command line)
+
+### A) One launcher for all your servers (recommended)
+
+Install the script once, register your clients, start them by name:
+
+```bash
+mkdir -p ~/.local/bin
+curl -L -o ~/.local/bin/l2launch https://raw.githubusercontent.com/pls-chris/l2launch/main/l2launch.sh
+chmod +x ~/.local/bin/l2launch
+
+l2launch --add L2Nostos "$HOME/Games/Lineage 2 Nostos"   # the client folder (where system/ is)
+l2launch --add L2Dion ~/Games/L2Dion
+l2launch --list                                           # your servers
+l2launch L2Nostos --check                                 # checks your PC, downloads nothing
+l2launch L2Nostos                                         # play, from any folder
+l2launch L2Nostos --desktop                               # add it to the application menu
+```
+
+- The first start takes some minutes (about 650 MB download), then every start is fast.
+- Paths with spaces go in quotes, and inside quotes write `$HOME/…`, not `~/…`.
+- `~/.local/bin` is in the `PATH` on most distros. If `l2launch` is "command not found", use `~/.local/bin/l2launch` or add the folder to your `PATH`.
+- The script's own name doesn't matter here (`l2launch` or `l2launch.sh`); the server name you give with `--add` decides everything.
+
+### B) A copy in the client folder (one server, or to ship with a client)
 
 ```bash
 cd /path/to/your/L2/client                    # the folder where system/ is
 curl -LO https://raw.githubusercontent.com/pls-chris/l2launch/main/l2launch.sh
 mv l2launch.sh l2myserver.sh                  # name it after the server
 chmod +x l2myserver.sh
-./l2myserver.sh --check                       # checks your PC, downloads nothing
+./l2myserver.sh --check
 ./l2myserver.sh                               # play
+./l2myserver.sh --desktop
 ```
 
-The first start takes some minutes (about 650 MB download), then every start is fast.
+Here the **file name** is the server name. Everything else in this README works the same: where it says `l2launch L2Dion <command>`, write `./l2myserver.sh <command>`.
 
-```bash
-./l2myserver.sh --title "My Server"           # name in messages and in the menu
-./l2myserver.sh --desktop                     # add it to the application menu
-```
+Both ways can be mixed. **Same name = same client**: `l2launch --add l2myserver /path/to/client` uses the prefix and settings that `l2myserver.sh` already made, nothing is set up again.
 
-For a menu icon, put a PNG with the same name next to the script (`l2myserver.png`, or exactly the script's name like `L2MyServer.png`). `--desktop` says which icon it used.
+**Menu icon:** put a PNG named like the server next to `system/` in the client folder (`l2myserver.png`, or with the exact capitals, `L2MyServer.png`). `--desktop` says which icon it used.
+
+---
+
+## GUI (planned)
+
+A GTK4/libadwaita app on top of this script: your server list on the left, and Play, + Window, Kill, Update, Check and the settings as buttons and switches. It uses the same server list and settings as the command line (`--list --json`, `--check --json` …), so both can be used side by side.
+
+*Not released yet.* Progress: `gui/` in this repository.
+
+---
+
+## Flatpak (planned)
+
+The launcher and the GUI as one Flatpak, with what it needs inside: its own Mesa **including the 32-bit Vulkan driver** (the part most players miss today), vkBasalt and MangoHud as Flatpak extensions, and Python. Then "What your PC needs" below shrinks to "Flatpak".
+
+*Not released yet.* What still has to be tested: umu's runtime container inside the Flatpak sandbox, and access to the client folders.
 
 ---
 
@@ -75,82 +119,91 @@ Works on: Arch/CachyOS, Debian/Ubuntu, Fedora, openSUSE, SteamOS and other immut
 
 ---
 
-## Several clients
+## Updating the script
 
-The **file name** of the script decides everything that belongs to one client:
-
-| | `l2nostos.sh` | `l2dion.sh` |
-|---|---|---|
-| Wine prefix | `~/.local/share/l2nostos/prefix` | `~/.local/share/l2dion/prefix` |
-| Settings | `~/.config/l2nostos/launcher.conf` | `~/.config/l2dion/launcher.conf` |
-| Menu entry (`--desktop`) | its `--title`, icon `l2nostos.png` | its `--title`, icon `l2dion.png` |
-| Window class | `steam_app_l2nostos` | `steam_app_l2dion` |
-| Proton + umu | shared (`~/.local/share/l2launch/`), downloaded once | shared |
-
-Only letters and digits count in the name (`l2-dion.sh` becomes `l2dion`).
-
-### One script for all clients: the server list
-
-Since 1.7.0 the script doesn't have to be in the client folder. Keep one `l2launch.sh` anywhere (for example `~/.local/bin/`), register your clients once, and start them by name:
+Download it again over the old file, with the same name. Prefixes, settings, the server list and menu entries stay.
 
 ```bash
-l2launch.sh --add L2Dion ~/Games/L2Dion        # once per client
-l2launch.sh --add L2Nostos ~/Games/L2Nostos
-l2launch.sh --list                             # your servers, their folders, what runs
-l2launch.sh --name L2Dion                      # play, from any folder
-l2launch.sh L2Dion                             # the same, shorter
-l2launch.sh --name L2Dion --fps 144            # every command works after --name
-l2launch.sh --name L2Dion --exe system/l2.exe  # exe by hand, if it isn't found (default auto)
-l2launch.sh --name L2Dion --desktop            # menu entry "L2Dion"
-l2launch.sh --remove L2Dion                    # off the list; prefix and settings stay
+curl -L -o ~/.local/bin/l2launch https://raw.githubusercontent.com/pls-chris/l2launch/main/l2launch.sh
+l2launch --version
+```
+
+(For a copy in a client folder: the same with its own name, e.g. `-o l2myserver.sh`.)
+
+Right after a new release, `raw.githubusercontent.com` can still give the old file for about 5 minutes (cache). If `--version` shows the old number, wait, or download the release tag directly: `…/pls-chris/l2launch/v1.7.1/l2launch.sh` (the tag instead of `main`). The [Releases](https://github.com/pls-chris/l2launch/releases) and [CHANGELOG](CHANGELOG.md) say what changed.
+
+---
+
+## Your servers
+
+```bash
+l2launch --add L2Dion ~/Games/L2Dion        # register (once); again with a new folder if you moved it
+l2launch --list                             # name, folder (missing?), which windows run
+l2launch L2Dion                             # play (the same as l2launch --name L2Dion)
+l2launch L2Dion --fps 144                   # any command after the name
+l2launch L2Dion --exe system/l2.exe         # the exe by hand, only if it isn't found (default auto)
+l2launch L2Dion --desktop                   # menu entry
+l2launch --remove L2Dion                    # off the list; prefix and settings stay
 ```
 
 - The list is `~/.config/l2launch/clients.conf` (`Name=/client/folder` per line).
-- **Same name = same client** as a renamed copy: `--add L2Dion …` uses the prefix and settings that `L2Dion.sh` already made. Copies in client folders keep working.
-- Started without `--name` and without a client next to it, the script shows the list.
-- Moved a client folder? `--add` it again with the new folder; the menu entry keeps working (it has only the name).
-- Without the list: `l2launch.sh --client ~/Games/L2Dion --name L2Dion …`, or `L2_CLIENT=… L2_NAME=…`.
+- Names don't care about capitals: `l2dion`, `L2Dion` and `L2DION` are the same server. Only letters and digits count for the technical name (`L2-Dion` → `l2dion`).
+- Started without a name and without a client next to it, the script shows the list.
+- Moved a client folder? `--add` it again with the new folder. The menu entry keeps working, it has only the name.
+- The exe is found by itself: `system/L2.exe` in any case, or `system-*/L2.exe` (EU clients use `system-eu/`). `--exe` is only for unusual clients.
+- Without the list: `l2launch --client ~/Games/L2Dion --name L2Dion …`, or `L2_CLIENT=… L2_NAME=…`.
+
+What belongs to one server, by its name:
+
+| | `L2Nostos` | `L2Dion` |
+|---|---|---|
+| Wine prefix | `~/.local/share/l2nostos/prefix` | `~/.local/share/l2dion/prefix` |
+| Settings | `~/.config/l2nostos/launcher.conf` | `~/.config/l2dion/launcher.conf` |
+| Menu entry (`--desktop`) | its `--title`, icon `l2nostos.png` / `L2Nostos.png` | its `--title`, icon `l2dion.png` / `L2Dion.png` |
+| Window class | `steam_app_l2nostos` | `steam_app_l2dion` |
+| Proton + umu | shared (`~/.local/share/l2launch/`), downloaded once | shared |
 
 ---
 
 ## Several windows of one client (multibox)
 
-**Just start it again.** While window 1 runs, the next start — from the terminal or the same menu entry — opens window 2, then 3, up to 9. Like starting `L2.exe` twice on Windows.
+**Just start it again.** While window 1 runs, the next `l2launch L2Dion` — from the terminal or the same menu entry — opens window 2, then 3, up to 9. Like starting `L2.exe` twice on Windows. You don't need `--box` for that.
 
 ```bash
-./l2myserver.sh --kill           # stop all windows
-./l2myserver.sh --box 2 --kill   # stop only window 2
-./l2myserver.sh --box 2          # start exactly window 2
-./l2myserver.sh --multi off      # only one window: a 2nd start says "already running"
+l2launch L2Dion --status          # which windows run
+l2launch L2Dion --kill            # stop all windows
+l2launch L2Dion --box 2 --kill    # stop only window 2
+l2launch L2Dion --multi off       # only one window: a 2nd start says "already running"
 ```
 
 - Every window has its **own Wine prefix** (`~/.local/share/<name>/prefix-box2`, a few hundred MB, the first start of a new window takes a minute). In one shared prefix a second start would only wait behind the first one.
 - Settings (fps, HUD, title) are shared by all windows.
 - Window class: `steam_app_<name>2`, `steam_app_<name>3`… — window rules should match `^steam_app_<name>[0-9]*$`.
 - Each window needs its **own account** (one account can't be online twice), and the **server** decides how many windows per PC it allows.
-- Want separate menu entries anyway? `--box 2 --desktop` makes "<title> #2" (icon `l2myserver2.png` if it exists).
+- `--box N` picks one exact window: to stop only that one (above), to start exactly that one (`l2launch L2Dion --box 3`), or for its own menu entry (`--box 2 --desktop` makes "<title> #2", icon `<name>2.png` if it exists).
 
 ---
 
 ## Settings
 
-Settings are saved per client and used on every start:
+Saved per server and used on every start:
 
 ```bash
-./l2myserver.sh --fps 144          # frame limit (15-1000), default 60
-./l2myserver.sh --fps off          # no frame limit
-./l2myserver.sh --hud on           # fps counter in the top-left corner
-./l2myserver.sh --mangohud on      # MangoHud overlay instead (if installed)
-./l2myserver.sh --multi off        # one window only (default on: next start = next window)
-./l2myserver.sh --vkbasalt on      # colour fix (needs vkBasalt, see "What your PC needs")
-./l2myserver.sh --saturation 1.05  # colour, 1.0 = unchanged (0.5-2.0), default 1.05
-./l2myserver.sh --contrast 1.05    # contrast, 1.0 = unchanged (0.5-2.0), default 1.05
-./l2myserver.sh --sharpness 0.3    # sharpening (AMD CAS), 0 = off (0-1), default 0.3
-./l2myserver.sh --vkbasalt-key Pause   # key that switches the effect on/off, default Delete
-./l2myserver.sh --updater launch   # start the server's updater instead of L2.exe (see below)
-./l2myserver.sh --local-d3d9 off   # move the client's own d3d9.dll aside (black screen fix, see below)
-./l2myserver.sh --title "My Server"
-./l2myserver.sh --settings         # show what is set
+l2launch L2Dion --fps 144          # frame limit (15-1000), default 60
+l2launch L2Dion --fps off          # no frame limit
+l2launch L2Dion --hud on           # fps counter in the top-left corner
+l2launch L2Dion --mangohud on      # MangoHud overlay instead (if installed)
+l2launch L2Dion --multi off        # one window only (default on: next start = next window)
+l2launch L2Dion --vkbasalt on      # colour fix (needs vkBasalt, see "What your PC needs")
+l2launch L2Dion --saturation 1.05  # colour, 1.0 = unchanged (0.5-2.0), default 1.05
+l2launch L2Dion --contrast 1.05    # contrast, 1.0 = unchanged (0.5-2.0), default 1.05
+l2launch L2Dion --sharpness 0.3    # sharpening (AMD CAS), 0 = off (0-1), default 0.3
+l2launch L2Dion --vkbasalt-key Pause   # key that switches the effect on/off, default Delete
+l2launch L2Dion --updater launch   # start the server's updater instead of L2.exe (see below)
+l2launch L2Dion --local-d3d9 off   # move the client's own d3d9.dll aside (black screen fix, see below)
+l2launch L2Dion --exe system/l2.exe    # the exe by hand (default auto)
+l2launch L2Dion --title "My Server"    # name in messages and in the menu
+l2launch L2Dion --settings         # show what is set
 ```
 
 Why 60 by default: L2 does not need more, and without a limit the GPU can run at full power even in the character select screen (heat, fan noise, battery on laptops).
@@ -160,13 +213,12 @@ Why 60 by default: L2 does not need more, and without a limit the GPU can run at
 For one start only:
 
 ```bash
-L2_FPS=off ./l2myserver.sh
-L2_HUD=on ./l2myserver.sh
-L2_VKBASALT=off ./l2myserver.sh               # once without the colour fix
-L2_CLIENT=/path/to/client ./l2myserver.sh     # script not inside the client folder
+L2_FPS=off l2launch L2Dion
+L2_HUD=on l2launch L2Dion
+L2_VKBASALT=off l2launch L2Dion               # once without the colour fix
 ```
 
-Other commands: `--box N` (exactly window N, see above), `--kill` (stop all windows, also stuck starts and Wine left behind by a closed terminal), `--status` (which windows run), `--update` (run the server's updater once, see below), `--winecfg` (Wine settings of this client's prefix), `--reset-prefix` (fresh prefix, the old one is kept aside), `--version`, `--help`.
+Other commands: `--kill` (stop all windows, also stuck starts and Wine left behind by a closed terminal), `--status` (which windows run), `--update` (run the server's updater once, see below), `--winecfg` (Wine settings of this server's prefix), `--reset-prefix` (fresh prefix, the old one is kept aside), `--version`, `--help`.
 
 ---
 
@@ -175,9 +227,9 @@ Other commands: `--box N` (exactly window N, see above), `--kill` (stop all wind
 Many servers ship an `Updater.exe` (or `Launcher.exe`) in the client root, next to `system/`. The script finds it by itself (any case); for another name use `--updater-exe <file>` (`--updater-exe auto` goes back).
 
 ```bash
-./l2myserver.sh --update            # run it once: patch the client, close it, done
-./l2myserver.sh --updater launch    # every start opens the updater, its own button starts the game
-./l2myserver.sh --updater off       # default: start L2.exe directly
+l2launch L2Dion --update            # run it once: patch the client, close it, done
+l2launch L2Dion --updater launch    # every start opens the updater, its own button starts the game
+l2launch L2Dion --updater off       # default: start L2.exe directly
 ```
 
 - It runs in window 1's prefix with the same Proton, and with the client folder as working folder. Its output goes to `~/.local/share/<name>/last-update.log` (`--update`) or `last-run.log` (`--updater launch`).
@@ -193,8 +245,8 @@ Many servers ship an `Updater.exe` (or `Launcher.exe`) in the client root, next 
 Some clients ship a `d3d9.dll` in their system folder, for example Kegetys' "D3D9 antilag" (with an `antilag.cfg` next to it). Wine loads that file **in front of** DXVK, and the game window stays black (the splash and the sound may still work). `--check` warns when there is one.
 
 ```bash
-./l2myserver.sh --local-d3d9 off    # rename it to d3d9.dll.l2launch-off before every start
-./l2myserver.sh --local-d3d9 on     # default: leave it; also puts a moved file back
+l2launch L2Dion --local-d3d9 off    # rename it to d3d9.dll.l2launch-off before every start
+l2launch L2Dion --local-d3d9 on     # default: leave it; also puts a moved file back
 ```
 
 Nothing is lost: what the antilag wrapper does (frame limit) is done by DXVK (`--fps`). The rename happens before every start and, with an updater, twice a second while the updater runs, because an update can bring the file back. This is the only time the script changes something in the client folder, and only if you set it.
@@ -204,20 +256,21 @@ Nothing is lost: what the antilag wrapper does (frame limit) is done by DXVK (`-
 ## How it works
 
 ```
-l2myserver.sh
+l2launch L2Dion
  └─ umu-run 1.4.4             launcher by Open Wine Components
      └─ Steam Linux Runtime    Valve's container with fixed libraries
          └─ GE-Proton9-27      Wine + DXVK
-             └─ Wine prefix    ~/.local/share/l2myserver/prefix
+             └─ Wine prefix    ~/.local/share/l2dion/prefix
                  └─ system/L2.exe
 ```
 
-1. **Check.** It checks the list above and says what is missing.
-2. **Download, once.** It downloads GE-Proton9-27 (~450 MB from GitHub) and umu-launcher 1.4.4 (~0.5 MB). Both versions and their checksums are fixed in the script. A damaged or changed download is refused. If Steam already has GE-Proton9-27 in `compatibilitytools.d`, that one is used.
-3. **Runtime, once.** On the first start umu-run downloads Valve's Steam Linux Runtime (~200 MB from repo.steampowered.com). Proton runs inside it, so the game sees the same libraries on every distro.
-4. **Prefix.** Each client gets its own Wine prefix. It never touches Steam's prefixes or any other Wine setup.
-5. **Start.** It starts `system/L2.exe` (any case, `l2.exe` works too). The client draws with Direct3D 9, and DXVK turns that into Vulkan. The frame limit is DXVK's own (`DXVK_FRAME_RATE`).
-6. **Log.** Proton's output goes to `~/.local/share/<name>/last-run.log`. When the game exits with an error, the last 25 lines are shown.
+1. **Client.** The name gives the client folder (server list, or the script's own folder for a copy), the prefix and the settings.
+2. **Check.** It checks the list in "What your PC needs" and says what is missing.
+3. **Download, once.** It downloads GE-Proton9-27 (~450 MB from GitHub) and umu-launcher 1.4.4 (~0.5 MB). Both versions and their checksums are fixed in the script. A damaged or changed download is refused. If Steam already has GE-Proton9-27 in `compatibilitytools.d`, that one is used.
+4. **Runtime, once.** On the first start umu-run downloads Valve's Steam Linux Runtime (~200 MB from repo.steampowered.com). Proton runs inside it, so the game sees the same libraries on every distro.
+5. **Prefix.** Each server gets its own Wine prefix (and each extra window one more). It never touches Steam's prefixes or any other Wine setup.
+6. **Start.** It starts the client's exe — `system/L2.exe` in any case, `system-*/L2.exe` on EU clients, or the one set with `--exe` — from its own folder. The client draws with Direct3D 9, and DXVK turns that into Vulkan. The frame limit is DXVK's own (`DXVK_FRAME_RATE`).
+7. **Log.** Proton's output goes to `~/.local/share/<name>/last-run.log`. When the game exits with an error, the last 25 lines are shown.
 
 **Why GE-Proton 9 and not 10:** the Classic clients we tested crash at login with Proton 10. 9-27 is the last 9.x, so it is pinned on purpose.
 
@@ -229,25 +282,33 @@ l2myserver.sh
 
 | Folder | What | Size |
 |---|---|---|
+| `~/.local/bin/l2launch` | the script (way A; or a copy in the client folder, way B) | 50 KB |
+| `~/.config/l2launch/clients.conf` | your server list | tiny |
 | `~/.local/share/l2launch/GE-Proton9-27` | Proton (shared). If Steam already has GE-Proton9-27 in `~/.steam/root/compatibilitytools.d/`, that one is used and this folder stays empty | 1.3 GB |
 | `~/.local/share/l2launch/umu-1.4.4` | umu-run (shared) | 0.5 MB |
-| `~/.local/share/<name>/prefix` | Wine prefix of one client | a few hundred MB |
+| `~/.local/share/<name>/prefix` | Wine prefix of one server (`prefix-box2`… for more windows) | a few hundred MB each |
 | `~/.local/share/<name>/last-run.log` | log of the last start | small |
 | `~/.local/share/<name>/last-update.log` | log of the last `--update` | small |
 | `~/.local/share/umu` | Steam Linux Runtime (shared with other umu games) | under 1 GB |
-| `~/.config/<name>/launcher.conf` | settings of one client | tiny |
+| `~/.config/<name>/launcher.conf` | settings of one server | tiny |
 | `~/.config/<name>/vkBasalt.conf`, `colour.cube` | colour fix (written on every start with `--vkbasalt on`) | tiny |
 | `~/.local/share/applications/<name>.desktop` | menu entry (only with `--desktop`) | tiny |
 
+`<name>` is the server name in lowercase letters and digits (`L2Dion` → `l2dion`).
+
 The script does not change the client folder, except `--local-d3d9 off` (renames `d3d9.dll`). The game and the server's updater write their own files there (options, key bindings, patches) like on Windows.
+
+**Remove everything:** `rm -rf ~/.local/share/l2launch ~/.config/l2launch ~/.local/bin/l2launch`, and per server `~/.local/share/<name> ~/.config/<name> ~/.local/share/applications/<name>*.desktop`. `~/.local/share/umu` is shared with other umu games (Lutris, Heroic, Faugus): delete it only if nothing else uses it.
 
 ---
 
 ## Troubleshooting
 
-**Black screen, or the game closes right away.** Most of the time the 32-bit Vulkan driver is missing. Run `--check`. The log is in `~/.local/share/<name>/last-run.log`.
+**Black screen, or the game closes right away.** Most of the time the 32-bit Vulkan driver is missing. Run `l2launch <server> --check`. The log is in `~/.local/share/<name>/last-run.log`.
 
 **Black game window, but the splash showed and the log has no error.** The client has its own `d3d9.dll` in front of DXVK. `--check` warns about it; `--local-d3d9 off` fixes it (see "The client's own d3d9.dll").
+
+**"unknown option" for a server name, or "not in the server list".** The name is not registered (`l2launch --list`), or the script is older than 1.7.1 (`l2launch --version`, see "Updating the script").
 
 **"General protection fault!" when you exit the game** (history starts with `TSFImpl::Uninitialize <- … NCIME …`). Some clients crash in their text-input (IME) part while they shut down under Wine. It comes after the client saved its options, so nothing is lost: press OK. Turning off Wine's text services (`WINEDLLOVERRIDES=msctf=d`) does not help, the same crash then comes at start.
 
@@ -264,17 +325,17 @@ This turns off one of Ubuntu's security hardening options. Only do it if you nee
 
 **It stays at "starting…" and nothing opens.** The script prints nothing more while the game runs. The game window may simply be on another workspace or monitor. Starting it again opens a second window (see multibox); `--kill` stops all of them, including a stuck start.
 
-**The terminal stays busy while you play.** That is normal: the script waits for the game and ends when the game closes. If you close the terminal, the game closes too, but Wine can stay behind in the background; the next start then waits for it and looks stuck. `--kill` cleans that up (since 1.4.2).
+**The terminal stays busy while you play.** That is normal: the script waits for the game and ends when the game closes. If you close the terminal, the game closes too, but Wine can stay behind in the background; the next start then waits for it and looks stuck. `--kill` cleans that up. Started from the menu entry, there is no terminal.
 
 **The window opens on the wrong monitor, at a strange place or with a strange size** (several monitors). Wine places the game by XWayland's *primary* monitor, and XWayland may have none, or lay the monitors out differently than your desktop. `xrandr --listmonitors` shows its layout (`*` = primary); set it with `xrandr --output <name> --primary` and add that line to your compositor's autostart (it is lost when the compositor restarts). The client saves its window size and place on exit in `Option.ini` in its system folder (`GamePlayViewportX/Y` = size, `GamePlayViewportStartX/Y` = place, counted from the primary monitor's top-left corner): change the size in game, or edit those lines with the game closed. A compositor rule that sets the window size has no effect, the client sets its own size after it.
 
 **It stopped starting after it worked before.** `--reset-prefix`, then start again. The old prefix is kept as `prefix.old.<date>`.
 
-**Hyprland: a small empty window stays on screen.** That's the client's splash window: empty title, class `steam_app_<name>` (`steam_app_<name>2`… for boxes). The game window's title is `Lineage II`. Lua config:
+**Hyprland: a small empty window stays on screen.** That's the client's splash window: empty title, class `steam_app_<name>` (`steam_app_<name>2`… for more windows). The game window's title is `Lineage II`. Lua config:
 ```lua
 hl.window_rule({
     name      = "l2-splash",
-    match     = { class = "^steam_app_l2myserver[0-9]*$", title = "^$" },
+    match     = { class = "^steam_app_l2dion[0-9]*$", title = "^$" },
     workspace = "special:l2splash silent",
 })
 ```
@@ -283,25 +344,26 @@ hl.window_rule({
 
 ## For server owners
 
-You can ship the script with your client:
+You can ship the script with your client (way B):
 
 1. Rename it after your server (`l2myserver.sh`) and put it in the client root, next to `system/`.
 2. Add `l2myserver.png` (menu icon).
 3. Tell players to run `./l2myserver.sh --title "My Server"` once, or put a `launcher.conf` note in your guide. If your client needs its updater, tell them `--updater launch` (or `--update` before playing); if it ships its own `d3d9.dll`, `--local-d3d9 off`.
 4. Link this README for requirements and troubleshooting.
 
-Players then need nothing else from you for Linux.
+Players then need nothing else from you for Linux. Players who already use way A just `l2launch --add l2myserver /path/to/client`.
 
 ---
 
 ## For programs (`--json`)
 
-A front end (the coming GTK app) or your own scripts can drive the launcher without reading text. Add `--json` anywhere on the line:
+The coming GUI, or your own scripts, can drive the launcher without reading text. Add `--json` anywhere on the line:
 
 ```bash
-l2launch.sh --name L2Dion --check --json
-l2launch.sh --name L2Dion --status --json      # {"running":[1,2], ...}
-l2launch.sh --name L2Dion --fps 144 --json     # answers with the new settings
+l2launch --list --json
+l2launch L2Dion --check --json
+l2launch L2Dion --status --json      # {"running":[1,2], ...}
+l2launch L2Dion --fps 144 --json     # answers with the new settings
 ```
 
 Every answer is one JSON object on stdout with `ok`, `version`, `name`, `title`, `client`, `exe`, the command's own fields and `messages` (`[{"level":"info|warn|error","text":...}]`). An error gives `"ok":false`, an `error` text and exit code 1. `--check --json` has a `checks` object (`arch`, `python`, `download`, `tools`, `userns`, `vulkan`, `exe_bits`, `vkbasalt64`, `vkbasalt32`, `local_d3d9`, `updater`, `updater_dotnet`, `disk_free_mb`) plus `proton` (path or empty), `umu` and `runtime` (already downloaded or not). `--list --json` (also `--add`, `--remove`) gives `clients`: `[{"name","id","title","client","exists","running":[...]}]`. For starting the game use the text output (no colour codes when it is not a terminal; `NO_COLOR=1` also turns them off) and `last-run.log`.

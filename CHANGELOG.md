@@ -3,6 +3,7 @@
 ## 1.7.1 (2026-12-06)
 
 - A plain server name works like `--name`: `l2launch.sh L2Dion`, `l2launch.sh L2Dion --box 2`, `l2launch.sh L2Dion --check`
+- README rewritten around the server list (way A: one `l2launch` in `~/.local/bin`, way B: a copy in the client folder), new "Updating the script" section (raw.githubusercontent.com cache), multibox without `--box`, placeholders for the planned GUI and Flatpak
 
 ## 1.7.0 (2026-12-06)
 
