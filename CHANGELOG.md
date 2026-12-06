@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.0 (2026-12-06)
+
+Hooks for the coming GTK4 front end; the command line works as before.
+
+- **One script for many clients:** `--client <folder>` and `--name <name>` (or `L2_CLIENT` / `L2_NAME`) in front of any command do what a renamed copy in the client folder does: `l2launch.sh --client ~/Games/L2Dion --name L2Dion` = `~/Games/L2Dion/L2Dion.sh`. Same prefix, settings and window class. `--desktop` writes them into the menu entry
+- **`--json`** (anywhere on the line): `--check`, `--settings`, `--status`, `--version` and every setting command answer with one JSON object on stdout (`ok`, name, title, client, exe, the fields of the command, and `messages` with level + text). `--check --json` has one field per check (`vulkan`, `userns`, `vkbasalt32`, `local_d3d9`, `updater`, `updater_dotnet`, `disk_free_mb` ...) and if Proton, umu and the runtime are already there. Errors give `"ok":false` with `error`, exit code 1
+- **`--status`**: which windows of the client run (`--json`: `"running":[1,3]`), plus updater, local `d3d9.dll`, prefix and log path
+- No colour codes when the output is not a terminal (pipe, log, GUI) or with `NO_COLOR` set
+- The name keeps letters, digits, space and `._-` (max 40); the technical name stays a-z 0-9 as before
+
 ## 1.5.0 (2026-12-06)
 
 - **Server updater / launcher.** `--update` runs the client's `Updater.exe` (or `Launcher.exe`, any case; or the file set with `--updater-exe`) once in window 1's prefix, with the client folder as working folder, then exits. Its output goes to `last-update.log`. It refuses while a game window runs, because the updater changes files the game uses
