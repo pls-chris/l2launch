@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.0 (2026-12-06)
+
+- **A name that is not in the server list is refused** (unless `--client` / `L2_CLIENT` gives the folder), with the closest registered name: `l2launch elmorlab --vkbasalt on` → "elmorlab is not in the server list. Did you mean L2ElmoreLab?". Before, a typo silently made a new, empty client with its own settings (and the script folder as client folder). `--add`, `--list`, `--remove`, `--help`, `--version` still take any name
+- **New defaults:** fps counter on (`--hud off` to hide it), colour fix `auto` = on when the vkBasalt layer for `L2.exe`'s bitness is installed, quietly off when not (no warning on every start). `--vkbasalt on|off|auto`; `on` still warns when the layer is missing. Settings you set yourself stay as they are
+
 ## 1.7.1 (2026-12-06)
 
 - A plain server name works like `--name`: `l2launch.sh L2Dion`, `l2launch.sh L2Dion --box 2`, `l2launch.sh L2Dion --check`

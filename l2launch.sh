@@ -74,7 +74,7 @@
 #        ~/.local/share/umu/      (Steam Linux Runtime, downloaded by umu-run)
 set -euo pipefail
 
-L2LAUNCH_VERSION="1.7.1"
+L2LAUNCH_VERSION="1.8.0"
 
 GE_VER="GE-Proton9-27"
 GE_URL="https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${GE_VER}/${GE_VER}.tar.gz"
@@ -227,7 +227,7 @@ json_head() {  # common fields of every answer
 SETTINGS_PENDING=0
 json_settings() {  # --json answer of --settings and of every setting command
     local k out="" sep=""
-    for k in TITLE:"$BASE" FPS:60 HUD:off MANGOHUD:off VKBASALT:off SATURATION:1.05 CONTRAST:1.05 \
+    for k in TITLE:"$BASE" FPS:60 HUD:on MANGOHUD:off VKBASALT:auto SATURATION:1.05 CONTRAST:1.05 \
              SHARPNESS:0.3 VKBKEY:Delete MULTI:on UPDATER:off UPDATER_EXE:auto LOCAL_D3D9:on EXE:auto; do
         out+="$sep$(json_str "${k%%:*}"):$(json_str "$(conf_get "${k%%:*}" "${k#*:}")")"
         sep=","
@@ -286,8 +286,23 @@ fps_value() {  # -> number, 0 = no limit, empty = invalid
     esac
 }
 
+vkb_setting() {  # on | off | auto (default: auto = on when the vkBasalt layer is installed)
+    local v="${L2_VKBASALT:-$(conf_get VKBASALT auto)}"
+    if [ "${v,,}" = auto ]; then echo auto; else v=$(onoff "$v"); echo "${v:-auto}"; fi
+}
+
+vkb_active() {  # on | off — what the next start does
+    local v; v=$(vkb_setting)
+    if [ "$v" = auto ]; then
+        local bits; bits=$(exe_bits "${EXE:-}")
+        if vkb_has "${bits:-32}"; then echo on; else echo off; fi
+    else
+        echo "$v"
+    fi
+}
+
 vkb_note() {  # after changing a colour setting: remind that vkBasalt must be on + game restarted
-    if [ "$(onoff "$(conf_get VKBASALT off)")" != on ]; then
+    if [ "$(vkb_active)" != on ]; then
         warn "vkBasalt is off, so this setting does nothing yet — turn it on: ./$(basename "$SELF") --vkbasalt on"
     else
         say "used from the next game start (restart the game if it runs)"
@@ -303,9 +318,9 @@ settings() {
     say "settings ($CONF):"
     echo "  TITLE    = $LABEL"
     echo "  FPS      = $([ "$(fps_value "$fps")" = 0 ] && echo "off (no limit)" || echo "$fps")"
-    echo "  HUD      = $(conf_get HUD off)"
+    echo "  HUD      = $(conf_get HUD on)"
     echo "  MANGOHUD = $(conf_get MANGOHUD off)"
-    echo "  VKBASALT = $(conf_get VKBASALT off)   (saturation $(conf_get SATURATION 1.05), contrast $(conf_get CONTRAST 1.05), sharpness $(conf_get SHARPNESS 0.3), key $(conf_get VKBKEY Delete))"
+    echo "  VKBASALT = $(vkb_setting)$([ "$(vkb_setting)" != auto ] || echo " -> $(vkb_active) (on when the layer is installed)")   (saturation $(conf_get SATURATION 1.05), contrast $(conf_get CONTRAST 1.05), sharpness $(conf_get SHARPNESS 0.3), key $(conf_get VKBKEY Delete))"
     echo "  MULTI    = $(conf_get MULTI on)   (next start opens another window)"
     echo "  UPDATER  = $(conf_get UPDATER off)   (exe: $(conf_get UPDATER_EXE auto))"
     echo "  LOCAL_D3D9 = $(conf_get LOCAL_D3D9 on)   (off = a d3d9.dll next to L2.exe is moved aside before every start)"
@@ -430,7 +445,7 @@ check() {
     fi
 
     # vkBasalt (optional colour fix): the layer must exist in the bitness of L2.exe
-    local vkb; vkb=$(onoff "${L2_VKBASALT:-$(conf_get VKBASALT off)}")
+    local vkb; vkb=$(vkb_setting)
     if [ "${CHECK_ONLY:-0}" = 1 ] || [ "$vkb" = on ]; then
         local b64=missing b32=missing need="${bits:-32}"
         vkb_has 64 && b64=found
@@ -442,7 +457,7 @@ check() {
                 warn "--vkbasalt is on, but the ${need}-bit vkBasalt layer is missing — colours stay unchanged. Install:"
                 vkb_hint "$need"
             elif [ "${CHECK_ONLY:-0}" = 1 ]; then
-                say "  (only needed for --vkbasalt on — install the ${need}-bit vkBasalt package for it)"
+                say "  (only needed for the colour fix — install the ${need}-bit vkBasalt package for it; with --vkbasalt auto it is used then)"
             fi
         fi
     fi
@@ -718,12 +733,13 @@ run_umu() {  # args for umu-run
     local fps hud mango
     fps=$(fps_value "${L2_FPS:-${L2NOSTOS_FPS:-$(conf_get FPS 60)}}")
     [ -n "$fps" ] || { warn "FPS setting is not valid (15-1000 or off), using 60"; fps=60; }
-    hud=$(onoff "${L2_HUD:-${L2NOSTOS_HUD:-$(conf_get HUD off)}}")
+    hud=$(onoff "${L2_HUD:-${L2NOSTOS_HUD:-$(conf_get HUD on)}}")
     mango=$(onoff "${L2_MANGOHUD:-${L2NOSTOS_MANGOHUD:-$(conf_get MANGOHUD off)}}")
     [ "$fps" != "0" ] && export DXVK_FRAME_RATE="$fps"
     [ "$hud" = "on" ] && export DXVK_HUD="fps"
     [ "$mango" = "on" ] && export MANGOHUD=1
-    local vkb; vkb=$(onoff "${L2_VKBASALT:-$(conf_get VKBASALT off)}")
+    local vkb; vkb=$(vkb_setting)
+    [ "$vkb" != auto ] || vkb=$(vkb_active)     # auto: on when the layer is installed, else quietly off
     if [ "$vkb" = "on" ]; then
         local bits; bits=$(exe_bits "$EXE")
         vkb_has "${bits:-32}" || { warn "vkBasalt is on, but no ${bits:-32}-bit vkBasalt layer was found (L2.exe is ${bits:-32}-bit) — the picture stays unchanged:"; vkb_hint "${bits:-32}"; }
@@ -846,6 +862,38 @@ EOF
     say "menu entry: $app/$NAME$BOX.desktop (icon: ${icon#"$CLIENT"/})"
 }
 
+# A name that is not in the server list (and no --client / L2_CLIENT): almost always a typo.
+# Refuse instead of making a new, empty client with its own settings.
+suggest_name() {  # closest name in the list (edit distance, a leading "l2" ignored), empty if none is close
+    local want line nn best="" bestd=99 d
+    want=$(norm_name "$1"); want=${want#l2}
+    while IFS= read -r line; do
+        nn=$(norm_name "${line%%=*}"); nn=${nn#l2}
+        d=$(awk -v a="$want" -v b="$nn" 'BEGIN {
+            la = length(a); lb = length(b)
+            for (i = 0; i <= la; i++) D[i, 0] = i
+            for (j = 0; j <= lb; j++) D[0, j] = j
+            for (i = 1; i <= la; i++) for (j = 1; j <= lb; j++) {
+                c = (substr(a, i, 1) != substr(b, j, 1))
+                m = D[i-1, j] + 1; if (D[i, j-1] + 1 < m) m = D[i, j-1] + 1
+                if (D[i-1, j-1] + c < m) m = D[i-1, j-1] + c
+                D[i, j] = m }
+            print D[la, lb] }')
+        if [ "$d" -lt "$bestd" ]; then bestd=$d best=${line%%=*}; fi
+        case "$nn" in *"$want"*) [ -n "$want" ] && { bestd=0; best=${line%%=*}; } ;; esac
+    done < <(reg_lines)
+    [ -n "$best" ] && [ "$bestd" -le 3 ] && echo "$best"
+    return 0
+}
+if [ -n "$OPT_NAME" ] && [ "$REG_HIT" = 0 ] && [ -z "$OPT_CLIENT" ]; then
+    case "${1:-}" in
+        --add|--list|--remove|--help|-h|--version) ;;
+        *)
+            near=$(suggest_name "$OPT_NAME")
+            die "$OPT_NAME is not in the server list.${near:+ Did you mean $near? ($(basename "$SELF") $near ...)} Your servers: $(basename "$SELF") --list. A new one: $(basename "$SELF") --add \"$OPT_NAME\" <client folder>" ;;
+    esac
+fi
+
 case "${1:-}" in
     -h|--help)    sed -n '2,/^set -euo/p' "$SELF" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
     --version)
@@ -904,7 +952,11 @@ case "${1:-}" in
     --saturation|--contrast)
         v=$(ratio_value "${2:-}"); [ -n "$v" ] || die "use $1 <0.5-2.0>, 1.0 = unchanged (e.g. $1 1.2)"
         k=${1#--}; conf_set "${k^^}" "$v"; settings; vkb_note; exit 0 ;;
-    --hud|--mangohud|--multi|--vkbasalt)
+    --vkbasalt)
+        if [ "${2:-}" = auto ]; then v=auto; else v=$(onoff "${2:-}"); fi
+        [ -n "$v" ] || die "use --vkbasalt on, off or auto (default: on when vkBasalt is installed)"
+        conf_set VKBASALT "$v"; settings; exit 0 ;;
+    --hud|--mangohud|--multi)
         v=$(onoff "${2:-}"); [ -n "$v" ] || die "use $1 on or $1 off"
         k=${1#--}; conf_set "${k^^}" "$v"; settings; exit 0 ;;
     --local-d3d9)

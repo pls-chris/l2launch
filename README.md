@@ -93,7 +93,7 @@ The launcher and the GUI as one Flatpak, with what it needs inside: its own Mesa
 | User namespaces allowed | the runtime container needs them | default on most distros, see Troubleshooting for Ubuntu |
 | ~3 GB free disk | Proton + runtime + Wine prefix | in your home folder |
 | Internet on the first start | downloads | — |
-| *vkBasalt, 64- and 32-bit (optional)* | only for the colour fix `--vkbasalt on` | see below; `--check` shows which one you have |
+| *vkBasalt, 64- and 32-bit (optional)* | only for the colour fix (on by default when installed) | see below; `--check` shows which one you have |
 
 **32-bit Vulkan driver.** Every distro has the normal 64-bit one. The 32-bit one is what most people miss:
 
@@ -105,7 +105,7 @@ The launcher and the GUI as one Flatpak, with what it needs inside: its own Mesa
 
 (On Arch the `lib32-` packages need the `[multilib]` repo.)
 
-**vkBasalt (optional, only for `--vkbasalt on`).** A Vulkan layer that changes the picture after the game draws it. Install both bitnesses: the game uses the one of `L2.exe` (most L2 clients are **32-bit**), and on Arch the 32-bit package needs the 64-bit one anyway.
+**vkBasalt (optional, only for the colour fix).** A Vulkan layer that changes the picture after the game draws it. Install both bitnesses: the game uses the one of `L2.exe` (most L2 clients are **32-bit**), and on Arch the 32-bit package needs the 64-bit one anyway.
 
 | Distro | 64-bit | 32-bit |
 |---|---|---|
@@ -191,10 +191,10 @@ Saved per server and used on every start:
 ```bash
 l2launch L2Dion --fps 144          # frame limit (15-1000), default 60
 l2launch L2Dion --fps off          # no frame limit
-l2launch L2Dion --hud on           # fps counter in the top-left corner
+l2launch L2Dion --hud off          # hide the fps counter (top-left corner, default on)
 l2launch L2Dion --mangohud on      # MangoHud overlay instead (if installed)
 l2launch L2Dion --multi off        # one window only (default on: next start = next window)
-l2launch L2Dion --vkbasalt on      # colour fix (needs vkBasalt, see "What your PC needs")
+l2launch L2Dion --vkbasalt on      # colour fix: on / off / auto (default auto = on when vkBasalt is installed)
 l2launch L2Dion --saturation 1.05  # colour, 1.0 = unchanged (0.5-2.0), default 1.05
 l2launch L2Dion --contrast 1.05    # contrast, 1.0 = unchanged (0.5-2.0), default 1.05
 l2launch L2Dion --sharpness 0.3    # sharpening (AMD CAS), 0 = off (0-1), default 0.3
@@ -208,13 +208,13 @@ l2launch L2Dion --settings         # show what is set
 
 Why 60 by default: L2 does not need more, and without a limit the GPU can run at full power even in the character select screen (heat, fan noise, battery on laptops).
 
-**Colour fix.** Old L2 clients look pale on modern screens. With `--vkbasalt on` the script writes a small colour table (saturation + contrast) and a vkBasalt config next to the settings, and starts the game with the layer on. Press **Delete** in game to compare with and without (Home is a bad key: L2 uses it for the camera). Colour settings and the key are read when the game starts, so restart the game after a change. Sharpening alone already makes textures look crisper, so the game looks better even at saturation 1.0 and contrast 1.0; `--sharpness 0` turns it off. If all three are neutral (1.0 / 1.0 / 0), vkBasalt is not loaded at all.
+**Colour fix.** Old L2 clients look pale on modern screens. When vkBasalt is installed (see "What your PC needs"), the colour fix is on by default (`--vkbasalt auto`); `--vkbasalt off` turns it off, `--vkbasalt on` forces it and warns if the layer is missing. When it is on, the script writes a small colour table (saturation + contrast) and a vkBasalt config next to the settings, and starts the game with the layer on. Press **Delete** in game to compare with and without (Home is a bad key: L2 uses it for the camera). Colour settings and the key are read when the game starts, so restart the game after a change. Sharpening alone already makes textures look crisper, so the game looks better even at saturation 1.0 and contrast 1.0; `--sharpness 0` turns it off. If all three are neutral (1.0 / 1.0 / 0), vkBasalt is not loaded at all.
 
 For one start only:
 
 ```bash
 L2_FPS=off l2launch L2Dion
-L2_HUD=on l2launch L2Dion
+L2_HUD=off l2launch L2Dion
 L2_VKBASALT=off l2launch L2Dion               # once without the colour fix
 ```
 
@@ -308,7 +308,7 @@ The script does not change the client folder, except `--local-d3d9 off` (renames
 
 **Black game window, but the splash showed and the log has no error.** The client has its own `d3d9.dll` in front of DXVK. `--check` warns about it; `--local-d3d9 off` fixes it (see "The client's own d3d9.dll").
 
-**"unknown option" for a server name, or "not in the server list".** The name is not registered (`l2launch --list`), or the script is older than 1.7.1 (`l2launch --version`, see "Updating the script").
+**"… is not in the server list. Did you mean …?"** A typo in the server name — the script refuses it and names the closest server you have (`l2launch --list` shows all). Before 1.8.0 a typo made a new empty client: delete its `~/.config/<typo>` folder. "unknown option" for a name means the script is older than 1.7.1 (`l2launch --version`, see "Updating the script").
 
 **"General protection fault!" when you exit the game** (history starts with `TSFImpl::Uninitialize <- … NCIME …`). Some clients crash in their text-input (IME) part while they shut down under Wine. It comes after the client saved its options, so nothing is lost: press OK. Turning off Wine's text services (`WINEDLLOVERRIDES=msctf=d`) does not help, the same crash then comes at start.
 
@@ -321,7 +321,7 @@ This turns off one of Ubuntu's security hardening options. Only do it if you nee
 
 **The camera spins by itself.** A gamepad, or something that looks like one (some headsets, drawing tablets), is read as a joystick. In game: Options → turn off **Support Gamepad**. Server owners can ship `UseJoystick=False` in `L2.ini` / `Option.ini`.
 
-**Colours look pale / washed out.** `--vkbasalt on` (see Settings). If nothing changes in game, run `--check`: most of the time the **32-bit** vkBasalt package is missing (`lib32-vkbasalt`, `vkbasalt:i386`, `vkBasalt.i686`). Check `--settings` says `VKBASALT = on` — the key and the colour values do nothing while it is off. Delete switches the effect, so press it once in case it is just off.
+**Colours look pale / washed out.** Install vkBasalt (see "What your PC needs"); with the default `--vkbasalt auto` it is then used. If nothing changes in game, run `--check`: most of the time the **32-bit** vkBasalt package is missing (`lib32-vkbasalt`, `vkbasalt:i386`, `vkBasalt.i686`). `--settings` shows `VKBASALT = auto -> on/off` — the key and the colour values do nothing while it is off. Delete switches the effect, so press it once in case it is just off.
 
 **It stays at "starting…" and nothing opens.** The script prints nothing more while the game runs. The game window may simply be on another workspace or monitor. Starting it again opens a second window (see multibox); `--kill` stops all of them, including a stuck start.
 
