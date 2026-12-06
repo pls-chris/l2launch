@@ -88,6 +88,14 @@ The **file name** of the script decides everything that belongs to one client:
 
 Only letters and digits count in the name (`l2-dion.sh` becomes `l2dion`).
 
+**One script for all clients** (since 1.6.0): instead of a copy per folder, give the folder and the name in front of the command. It's the same client as the renamed copy (same prefix, settings, window class):
+
+```bash
+l2launch.sh --client ~/Games/L2Dion --name L2Dion            # = ~/Games/L2Dion/L2Dion.sh
+l2launch.sh --client ~/Games/L2Dion --name L2Dion --desktop  # menu entry keeps both
+L2_CLIENT=~/Games/L2Dion L2_NAME=L2Dion l2launch.sh --check  # same with variables
+```
+
 ---
 
 ## Several windows of one client (multibox)
@@ -143,7 +151,7 @@ L2_VKBASALT=off ./l2myserver.sh               # once without the colour fix
 L2_CLIENT=/path/to/client ./l2myserver.sh     # script not inside the client folder
 ```
 
-Other commands: `--box N` (exactly window N, see above), `--kill` (stop all windows, also stuck starts and Wine left behind by a closed terminal), `--update` (run the server's updater once, see below), `--winecfg` (Wine settings of this client's prefix), `--reset-prefix` (fresh prefix, the old one is kept aside), `--version`, `--help`.
+Other commands: `--box N` (exactly window N, see above), `--kill` (stop all windows, also stuck starts and Wine left behind by a closed terminal), `--status` (which windows run), `--update` (run the server's updater once, see below), `--winecfg` (Wine settings of this client's prefix), `--reset-prefix` (fresh prefix, the old one is kept aside), `--version`, `--help`.
 
 ---
 
@@ -268,6 +276,20 @@ You can ship the script with your client:
 4. Link this README for requirements and troubleshooting.
 
 Players then need nothing else from you for Linux.
+
+---
+
+## For programs (`--json`)
+
+A front end (the coming GTK app) or your own scripts can drive the launcher without reading text. Add `--json` anywhere on the line:
+
+```bash
+l2launch.sh --client ~/Games/L2Dion --name L2Dion --check --json
+l2launch.sh --client ~/Games/L2Dion --name L2Dion --status --json      # {"running":[1,2], ...}
+l2launch.sh --client ~/Games/L2Dion --name L2Dion --fps 144 --json     # answers with the new settings
+```
+
+Every answer is one JSON object on stdout with `ok`, `version`, `name`, `title`, `client`, `exe`, the command's own fields and `messages` (`[{"level":"info|warn|error","text":...}]`). An error gives `"ok":false`, an `error` text and exit code 1. `--check --json` has a `checks` object (`arch`, `python`, `download`, `tools`, `userns`, `vulkan`, `exe_bits`, `vkbasalt64`, `vkbasalt32`, `local_d3d9`, `updater`, `updater_dotnet`, `disk_free_mb`) plus `proton` (path or empty), `umu` and `runtime` (already downloaded or not). For starting the game use the text output (no colour codes when it is not a terminal; `NO_COLOR=1` also turns them off) and `last-run.log`.
 
 ---
 

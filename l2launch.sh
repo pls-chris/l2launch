@@ -18,7 +18,15 @@
 # opens window 2, then 3 ... (each with its own prefix). Same from the menu entry.
 #   ./l2myserver.sh --box 2          exactly window 2 (--box 2 --kill, --box 2 --desktop ...)
 #   ./l2myserver.sh --multi off      only one window: a 2nd start says "already running"
+#   ./l2myserver.sh --status         which windows of this client run
 #   ./l2myserver.sh --version
+#
+# One script for many clients (what the GUI does), in front of any command:
+#   l2launch.sh --client ~/Games/L2Dion --name L2Dion   same as a copy named L2Dion.sh in that folder
+#   (or L2_CLIENT=... L2_NAME=... l2launch.sh)
+# For programs: --json makes --check, --settings, --status, --version and the setting
+# commands answer with one JSON object on stdout. No colour codes when the output is
+# not a terminal, or with NO_COLOR=1.
 #
 # Settings (saved per client, used on every start):
 #   --fps 144 | --fps off            frame limit, default 60
@@ -51,7 +59,7 @@
 # launcher/updater runs only with --update or --updater launch.
 #
 # Environment variables override the settings for one start:
-#   L2_FPS=off  L2_HUD=on  L2_MANGOHUD=on  L2_VKBASALT=on  L2_CLIENT=/path/to/client
+#   L2_FPS=off  L2_HUD=on  L2_MANGOHUD=on  L2_VKBASALT=on  L2_CLIENT=/path/to/client  L2_NAME=name
 #
 # Files: ~/.local/share/l2launch/ (Proton, umu — shared; GE-Proton9-27 from Steam's
 #                                  compatibilitytools.d is used instead if you have it)
@@ -59,7 +67,7 @@
 #        ~/.local/share/umu/      (Steam Linux Runtime, downloaded by umu-run)
 set -euo pipefail
 
-L2LAUNCH_VERSION="1.5.0"
+L2LAUNCH_VERSION="1.6.0"
 
 GE_VER="GE-Proton9-27"
 GE_URL="https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${GE_VER}/${GE_VER}.tar.gz"
@@ -69,25 +77,47 @@ UMU_URL="https://github.com/Open-Wine-Components/umu-launcher/releases/download/
 UMU_SHA256="eb590691841f7fad3fc3ad8fd5db4ccb87849fe7948e62b28ece7a4ee48cc851"
 
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
-CLIENT="${L2_CLIENT:-${L2NOSTOS_CLIENT:-$(dirname "$SELF")}}"
-# Name from the script's file name: l2myserver.sh -> l2myserver.
-# Only a-z 0-9 (umu needs that for the window class).
-BASE="$(basename "$SELF" .sh)"
+
+# --json anywhere: --check / --settings / --status / --version (and the setting
+# commands) answer with one JSON object on stdout instead of text (for a GUI)
+JSON=0
+args=()
+for a in "$@"; do if [ "$a" = --json ]; then JSON=1; else args+=("$a"); fi; done
+set -- ${args[@]+"${args[@]}"}
+
+# Options in front of the command, any order:
+#   --box N (2-9)    another window of the same client. Each box needs its own
+#                    Wine prefix — in one prefix a 2nd start only waits behind the 1st.
+#   --name NAME      client name instead of the script's file name (one script, many clients)
+#   --client DIR     client folder instead of the script's folder
+BOX=""
+BOX_SET=0
+OPT_NAME="${L2_NAME:-}"
+OPT_CLIENT="${L2_CLIENT:-${L2NOSTOS_CLIENT:-}}"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --box)    case "${2:-}" in [2-9]) BOX="$2"; BOX_SET=1 ;; *) echo "use --box <2-9>" >&2; exit 1 ;; esac
+                  shift 2 ;;
+        --name)   [ -n "${2:-}" ] || { echo "use --name <name>" >&2; exit 1; }
+                  OPT_NAME="$2"; shift 2 ;;
+        --client) [ -d "${2:-}" ] || { echo "use --client <client folder> (an existing folder)" >&2; exit 1; }
+                  OPT_CLIENT="$2"; shift 2 ;;
+        *)        break ;;
+    esac
+done
+CLIENT="$(readlink -f "${OPT_CLIENT:-$(dirname "$SELF")}")"
+# Name: --name, else the script's file name (l2myserver.sh -> l2myserver).
+# NAME keeps only a-z 0-9 (umu needs that for the window class).
+BASE="${OPT_NAME:-$(basename "$SELF" .sh)}"
+BASE="$(printf '%s' "$BASE" | tr -cd 'A-Za-z0-9 ._-' | cut -c1-40)"
 NAME="$(printf '%s' "$BASE" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')"
 [ -n "$NAME" ] || NAME="l2launch"
+[ -n "$BASE" ] || BASE="$NAME"
 LABEL="$BASE"            # replaced by the saved --title below
 
 SHARE="${XDG_DATA_HOME:-$HOME/.local/share}"
 TOOLS="$SHARE/l2launch"                 # Proton + umu, shared by every copy
 DATA="$SHARE/$NAME"                     # prefix + log of this client
-# --box N (2-9): another window of the same client. Each box needs its own
-# Wine prefix — in one prefix a 2nd start only waits behind the 1st.
-BOX=""
-BOX_SET=0
-if [ "${1:-}" = "--box" ]; then
-    case "${2:-}" in [2-9]) BOX="$2"; BOX_SET=1 ;; *) echo "use --box <2-9>" >&2; exit 1 ;; esac
-    shift 2
-fi
 PREFIX="$DATA/prefix${BOX:+-box$BOX}"
 UMU="$TOOLS/umu-$UMU_VER/umu-run"
 LOG="$DATA/last-run${BOX:+-box$BOX}.log"
@@ -95,10 +125,75 @@ CONF="${XDG_CONFIG_HOME:-$HOME/.config}/$NAME/launcher.conf"
 # settings file of pre-1.0 versions (then called l2nostos.sh)
 [ -f "$CONF" ] || [ ! -f "$(dirname "$CONF")/l2nostos.conf" ] || mv "$(dirname "$CONF")/l2nostos.conf" "$CONF"
 
-say()  { printf '\033[1;36m[%s]\033[0m %s\n' "$LABEL" "$*"; }
-warn() { printf '\033[1;33m[%s] WARNING:\033[0m %s\n' "$LABEL" "$*" >&2; }
-die()  { printf '\033[1;31m[%s] ERROR:\033[0m %s\n' "$LABEL" "$*" >&2; exit 1; }
+# Colours only on a terminal (and not with NO_COLOR set), so a GUI or a log gets plain text
+if [ -t 2 ] && [ -z "${NO_COLOR:-}" ]; then
+    C_INFO=$'\033[1;36m' C_WARN=$'\033[1;33m' C_ERR=$'\033[1;31m' C_OFF=$'\033[0m'
+else
+    C_INFO="" C_WARN="" C_ERR="" C_OFF=""
+fi
+MSGS=()    # --json: "level<TAB>text" of every message, printed in the JSON answer
+say()  { if [ "$JSON" = 1 ]; then MSGS+=("info"$'\t'"$*"); else printf '%s[%s]%s %s\n' "$C_INFO" "$LABEL" "$C_OFF" "$*"; fi; }
+warn() { if [ "$JSON" = 1 ]; then MSGS+=("warn"$'\t'"$*"); else printf '%s[%s] WARNING:%s %s\n' "$C_WARN" "$LABEL" "$C_OFF" "$*" >&2; fi; }
+die()  {
+    if [ "$JSON" = 1 ]; then
+        SETTINGS_PENDING=0
+        MSGS+=("error"$'\t'"$*")
+        printf '{"ok":false,"error":%s,%s,"messages":%s}\n' "$(json_str "$*")" "$(json_head)" "$(json_msgs)"
+        JSON_DONE=1
+    else
+        printf '%s[%s] ERROR:%s %s\n' "$C_ERR" "$LABEL" "$C_OFF" "$*" >&2
+    fi
+    exit 1
+}
 have() { command -v "$1" >/dev/null 2>&1; }
+
+# ── JSON (--json) ───────────────────────────────────────────────────────────
+json_str() {  # text -> JSON string
+    local s="$1"
+    s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; s=${s//$'\t'/\\t}
+    s=$(printf '%s' "$s" | tr -d '\000-\010\013\014\016-\037')
+    printf '"%s"' "$s"
+}
+
+json_bool() { if [ "$1" = 1 ] || [ "$1" = true ] || [ "$1" = on ]; then printf true; else printf false; fi; }
+
+json_msgs() {  # MSGS -> [{"level":..,"text":..}, ...]
+    local m out="" sep=""
+    for m in ${MSGS[@]+"${MSGS[@]}"}; do
+        out+="$sep{\"level\":$(json_str "${m%%$'\t'*}"),\"text\":$(json_str "${m#*$'\t'}")}"
+        sep=","
+    done
+    printf '[%s]' "$out"
+}
+
+json_head() {  # common fields of every answer
+    printf '"version":%s,"name":%s,"title":%s,"client":%s,"exe":%s' \
+        "$(json_str "$L2LAUNCH_VERSION")" "$(json_str "$NAME")" "$(json_str "${TITLE:-$BASE}")" \
+        "$(json_str "$CLIENT")" "$(json_str "${EXE:-}")"
+}
+
+SETTINGS_PENDING=0
+json_settings() {  # --json answer of --settings and of every setting command
+    local k out="" sep=""
+    for k in TITLE:"$BASE" FPS:60 HUD:off MANGOHUD:off VKBASALT:off SATURATION:1.05 CONTRAST:1.05 \
+             SHARPNESS:0.3 VKBKEY:Delete MULTI:on UPDATER:off UPDATER_EXE:auto LOCAL_D3D9:on; do
+        out+="$sep$(json_str "${k%%:*}"):$(json_str "$(conf_get "${k%%:*}" "${k#*:}")")"
+        sep=","
+    done
+    printf '{"ok":true,%s,"conf":%s,"settings":{%s},"messages":%s}\n' \
+        "$(json_head)" "$(json_str "$CONF")" "$out" "$(json_msgs)"
+}
+JSON_DONE=0
+json_exit() {  # --json: every command answers with one JSON object, also the ones without own fields
+    local rc=$?
+    [ "$JSON" = 1 ] && [ "$JSON_DONE" = 0 ] || return 0
+    if [ "$SETTINGS_PENDING" = 1 ] && [ "$rc" = 0 ]; then
+        json_settings
+    else
+        printf '{"ok":%s,%s,"messages":%s}\n' "$(json_bool $((rc == 0)))" "$(json_head)" "$(json_msgs)"
+    fi
+}
+trap json_exit EXIT
 
 # ── settings ────────────────────────────────────────────────────────────────
 conf_get() {  # key default — plain KEY=value lines, the file is never executed
@@ -145,6 +240,10 @@ vkb_note() {  # after changing a colour setting: remind that vkBasalt must be on
 
 settings() {
     local fps; fps=$(conf_get FPS 60)
+    if [ "$JSON" = 1 ]; then
+        SETTINGS_PENDING=1     # printed on exit, so later messages (vkb_note ...) are in it too
+        return 0
+    fi
     say "settings ($CONF):"
     echo "  TITLE    = $LABEL"
     echo "  FPS      = $([ "$(fps_value "$fps")" = 0 ] && echo "off (no limit)" || echo "$fps")"
@@ -227,18 +326,22 @@ vulkan_has() {  # bits — is there a Vulkan driver (ICD) library of this bitnes
 }
 
 # ── checks ──────────────────────────────────────────────────────────────────
+declare -A CK=()   # results of check(), for --check --json
 check() {
     local bad=0
-    [ "$(uname -m)" = "x86_64" ] || { warn "needs an x86_64 PC (this is $(uname -m))"; bad=1; }
+    CK[arch]=ok CK[python]=ok CK[download]=ok CK[tools]=ok CK[userns]=ok CK[vulkan]=unknown
+    [ "$(uname -m)" = "x86_64" ] || { warn "needs an x86_64 PC (this is $(uname -m))"; bad=1; CK[arch]=fail; }
 
     if have python3 && python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then :; else
-        warn "python3 3.10 or newer is needed (umu-run)"; bad=1
+        warn "python3 3.10 or newer is needed (umu-run)"; bad=1; CK[python]=fail
     fi
-    have curl || have wget || { warn "curl or wget is needed for the first download"; bad=1; }
-    for t in tar sha256sum sha512sum; do have "$t" || { warn "$t is missing"; bad=1; }; done
+    have curl || have wget || { warn "curl or wget is needed for the first download"; bad=1; CK[download]=fail; }
+    for t in tar sha256sum sha512sum; do have "$t" || { warn "$t is missing"; bad=1; CK[tools]=fail; }; done
 
     # pressure-vessel (Steam runtime container) needs unprivileged user namespaces
+    have unshare || CK[userns]=unknown
     if have unshare && ! unshare --user --map-root-user true 2>/dev/null; then
+        CK[userns]=blocked
         warn "unprivileged user namespaces are blocked — the Steam runtime container can not start."
         warn "  Ubuntu 24.04+: AppArmor blocks them (kernel.apparmor_restrict_unprivileged_userns=1)."
         warn "  If the game does not start, this is the reason."
@@ -246,7 +349,10 @@ check() {
 
     # Vulkan driver with the same bitness as L2.exe (DXVK runs inside the game)
     local bits; bits=$(exe_bits "$EXE")
+    CK[exe_bits]="$bits"
+    [ -z "$bits" ] || CK[vulkan]=ok
     if [ -n "$bits" ] && ! vulkan_has "$bits"; then
+        CK[vulkan]=missing
         warn "no ${bits}-bit Vulkan driver found (L2.exe is ${bits}-bit). Install it:"
         if [ "$bits" = 32 ]; then
             warn "  Arch/CachyOS: lib32-vulkan-radeon (AMD), lib32-vulkan-intel (Intel), lib32-nvidia-utils (NVIDIA)"
@@ -264,6 +370,7 @@ check() {
         local b64=missing b32=missing need="${bits:-32}"
         vkb_has 64 && b64=found
         vkb_has 32 && b32=found
+        CK[vkbasalt64]=$b64 CK[vkbasalt32]=$b32
         [ "${CHECK_ONLY:-0}" = 1 ] && say "vkBasalt layer: 64-bit $b64, 32-bit $b32 (setting --vkbasalt $vkb; L2.exe needs the ${need}-bit one)"
         if ! vkb_has "$need"; then
             if [ "$vkb" = on ]; then
@@ -279,6 +386,7 @@ check() {
 
     # a d3d9.dll next to L2.exe is loaded instead of DXVK's (e.g. Kegetys' antilag wrapper)
     local d3d; d3d=$(local_d3d9)
+    CK[local_d3d9]="$d3d"
     if [ -n "$d3d" ]; then
         if [ "$(onoff "$(conf_get LOCAL_D3D9 on)")" = off ]; then
             say "${d3d#"$CLIENT"/}: moved aside before every start (--local-d3d9 off)"
@@ -291,6 +399,8 @@ check() {
     # the server's updater/launcher (only used with --update / --updater launch)
     if [ "${CHECK_ONLY:-0}" = 1 ]; then
         local upd; upd=$(find_updater)
+        CK[updater]="$upd" CK[updater_dotnet]=0
+        exe_dotnet "$upd" && CK[updater_dotnet]=1
         if [ -n "$upd" ]; then
             say "updater: ${upd#"$CLIENT"/}$(exe_dotnet "$upd" && echo " (.NET, runs with Proton's wine-mono)") — setting --updater $(conf_get UPDATER off)"
         elif [ "$(conf_get UPDATER off)" != off ]; then
@@ -300,6 +410,7 @@ check() {
 
     mkdir -p "$DATA" "$TOOLS"
     local free; free=$(df -Pm "$TOOLS" | awk 'NR==2 {print $4}')
+    CK[disk_free_mb]="${free:-0}"
     [ "${free:-0}" -ge 3000 ] || warn "less than 3 GB free in $TOOLS (Proton + runtime + prefix need ~2.5 GB)"
 
     return $bad
@@ -575,6 +686,29 @@ run_umu() {  # args for umu-run
     return $rc
 }
 
+running_boxes() {  # windows of this client that run: "1 3" ...
+    local b out=""
+    for b in "" 2 3 4 5 6 7 8 9; do
+        [ -z "$(running_pids "$DATA/prefix${b:+-box$b}")" ] || out+="${b:-1} "
+    done
+    echo "${out% }"
+}
+
+status() {
+    local boxes upd d3d; boxes=$(running_boxes); upd=$(find_updater); d3d=$(local_d3d9)
+    if [ "$JSON" = 1 ]; then
+        local b list="" sep=""
+        for b in $boxes; do list+="$sep$b"; sep=","; done
+        printf '{"ok":true,%s,"running":[%s],"updater":%s,"local_d3d9":%s,"prefix":%s,"log":%s,"messages":%s}\n' \
+            "$(json_head)" "$list" "$(json_str "$upd")" "$(json_str "$d3d")" \
+            "$(json_str "$DATA/prefix")" "$(json_str "$DATA/last-run.log")" "$(json_msgs)"
+        JSON_DONE=1
+        return 0
+    fi
+    if [ -n "$boxes" ]; then say "running: window ${boxes// /, }"; else say "not running"; fi
+    say "client: $CLIENT (exe: ${EXE:-none})"
+}
+
 desktop() {
     local app="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
     # icon: <name>2.png for --box 2 ..., else <name>.png — the lowercase name (l2myserver.png)
@@ -584,13 +718,17 @@ desktop() {
         [ -f "$f" ] && { icon="$f"; break; }
     done
     icon="${icon:-applications-games}"
+    # a client given with --client / --name (one script for many clients) keeps them in the entry
+    local exec_opts=""
+    [ "$CLIENT" = "$(dirname "$SELF")" ] || exec_opts+=" --client \"$CLIENT\""
+    [ -z "$OPT_NAME" ] || exec_opts+=" --name \"$BASE\""
     mkdir -p "$app"
     cat > "$app/$NAME$BOX.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=$LABEL
 Comment=Lineage II client — $LABEL
-Exec="$SELF"${BOX:+ --box $BOX}
+Exec="$SELF"$exec_opts${BOX:+ --box $BOX}
 Path=$CLIENT
 Icon=$icon
 Terminal=false
@@ -601,7 +739,16 @@ EOF
 
 case "${1:-}" in
     -h|--help)    sed -n '2,/^set -euo/p' "$SELF" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
-    --version)    echo "l2launch $L2LAUNCH_VERSION (GE-Proton: $GE_VER, umu-launcher: $UMU_VER)"; exit 0 ;;
+    --version)
+        if [ "$JSON" = 1 ]; then
+            printf '{"ok":true,"version":%s,"ge_proton":%s,"umu":%s}\n' "$(json_str "$L2LAUNCH_VERSION")" \
+                "$(json_str "$GE_VER")" "$(json_str "$UMU_VER")"
+            JSON_DONE=1
+        else
+            echo "l2launch $L2LAUNCH_VERSION (GE-Proton: $GE_VER, umu-launcher: $UMU_VER)"
+        fi
+        exit 0 ;;
+    --status)     status; exit 0 ;;
     --title)
         v=$(printf '%s' "${2:-}" | tr -cd 'A-Za-z0-9 ._-' | cut -c1-40)
         [ -n "$v" ] || die "use --title \"My Server\" (letters, digits, space . _ -)"
@@ -659,7 +806,28 @@ case "${1:-}" in
         run_updater "$upd" "$DATA/last-update.log" && rc=0 || rc=$?
         d3d9_aside
         exit "$rc" ;;
-    --check)      CHECK_ONLY=1; check && say "all checks OK" || die "fix the warnings above first"; exit 0 ;;
+    --check)
+        CHECK_ONLY=1
+        if [ "$JSON" = 1 ]; then
+            ok=1; check || ok=0
+            out="" sep=""
+            for k in "${!CK[@]}"; do
+                case "$k" in
+                    updater_dotnet) out+="$sep$(json_str "$k"):$(json_bool "${CK[$k]}")" ;;
+                    exe_bits|disk_free_mb) out+="$sep$(json_str "$k"):${CK[$k]:-null}" ;;
+                    *) out+="$sep$(json_str "$k"):$(json_str "${CK[$k]}")" ;;
+                esac
+                sep=","
+            done
+            proton=$(find_proton || true)
+            printf '{"ok":%s,%s,"checks":{%s},"proton":%s,"umu":%s,"runtime":%s,"messages":%s}\n' \
+                "$(json_bool "$ok")" "$(json_head)" "$out" "$(json_str "$proton")" \
+                "$(json_bool "$([ -x "$UMU" ] && echo 1)")" \
+                "$(json_bool "$([ -d "$SHARE/umu/steamrt3" ] && echo 1)")" "$(json_msgs)"
+            JSON_DONE=1
+            exit 0
+        fi
+        check && say "all checks OK" || die "fix the warnings above first"; exit 0 ;;
     --desktop)    desktop; exit 0 ;;
     --reset-prefix)
         [ -d "$PREFIX" ] && mv "$PREFIX" "$PREFIX.old.$(date +%Y%m%d-%H%M%S)" && say "old prefix moved aside"
