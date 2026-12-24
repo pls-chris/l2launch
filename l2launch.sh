@@ -51,6 +51,10 @@
 #   --updater-exe Updater.exe        which file is the updater (default: auto)
 #   --local-d3d9 off|on              off: move a d3d9.dll next to L2.exe aside before every start
 #                                    (a server's d3d9 wrapper in front of DXVK = black screen)
+#   --ping                           ping of every entry in the game's server list, now
+#   --ping on|off                    on (default): measure before every start and show it in the
+#                                    game, behind the server name. Only for clients that ship a
+#                                    server-ping.conf (see the README, "Ping in the server list")
 #   --title "My Server"              name in messages and in the menu
 #   --settings                       show the saved settings
 #
@@ -74,7 +78,7 @@
 #        ~/.local/share/umu/      (Steam Linux Runtime, downloaded by umu-run)
 set -euo pipefail
 
-L2LAUNCH_VERSION="1.8.0"
+L2LAUNCH_VERSION="1.9.0"
 
 GE_VER="GE-Proton9-27"
 GE_URL="https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${GE_VER}/${GE_VER}.tar.gz"
@@ -228,7 +232,7 @@ SETTINGS_PENDING=0
 json_settings() {  # --json answer of --settings and of every setting command
     local k out="" sep=""
     for k in TITLE:"$BASE" FPS:60 HUD:on MANGOHUD:off VKBASALT:auto SATURATION:1.05 CONTRAST:1.05 \
-             SHARPNESS:0.3 VKBKEY:Delete MULTI:on UPDATER:off UPDATER_EXE:auto LOCAL_D3D9:on EXE:auto; do
+             SHARPNESS:0.3 VKBKEY:Delete MULTI:on PING:on UPDATER:off UPDATER_EXE:auto LOCAL_D3D9:on EXE:auto; do
         out+="$sep$(json_str "${k%%:*}"):$(json_str "$(conf_get "${k%%:*}" "${k#*:}")")"
         sep=","
     done
@@ -322,6 +326,7 @@ settings() {
     echo "  MANGOHUD = $(conf_get MANGOHUD off)"
     echo "  VKBASALT = $(vkb_setting)$([ "$(vkb_setting)" != auto ] || echo " -> $(vkb_active) (on when the layer is installed)")   (saturation $(conf_get SATURATION 1.05), contrast $(conf_get CONTRAST 1.05), sharpness $(conf_get SHARPNESS 0.3), key $(conf_get VKBKEY Delete))"
     echo "  MULTI    = $(conf_get MULTI on)   (next start opens another window)"
+    [ ! -f "$CLIENT/server-ping.conf" ] || echo "  PING     = $(conf_get PING on)   (behind the names in the game's server list)"
     echo "  UPDATER  = $(conf_get UPDATER off)   (exe: $(conf_get UPDATER_EXE auto))"
     echo "  LOCAL_D3D9 = $(conf_get LOCAL_D3D9 on)   (off = a d3d9.dll next to L2.exe is moved aside before every start)"
     echo "  EXE      = $(conf_get EXE auto)   (found: ${EXE:-none})"
@@ -778,6 +783,249 @@ run_umu() {  # args for umu-run
     return $rc
 }
 
+# ── ping in the server list ─────────────────────────────────────────────────
+# The game's server list has no ping column. A client can ship server-ping.conf in its root:
+#     # entry in ServerName*.dat (= server id - 1) = address the players connect to[:port]
+#     1 = eu.example.org
+#     2 = eu-backup.example.org
+# Before the start the time of a TCP connect to each address is measured and written behind
+# the entry's name in ServerName*.dat ("My Server - 48 ms"). Behind a proxy that forwards the
+# connection (DNAT, no own listener) the game server itself answers, so this is the whole way
+# player -> proxy -> server. A normal ping only reaches the proxy; both are printed.
+# Few connections on purpose (3 per address, results kept for 60 s): servers limit new ones.
+server_ping() {  # start | now | clear
+    local line
+    [ -f "$CLIENT/server-ping.conf" ] && [ -n "$EXE" ] || return 0
+    mkdir -p "$DATA"
+    while IFS=$'\t' read -r level line; do
+        case "$level" in warn) warn "$line" ;; info) say "$line" ;; esac
+    done < <(python3 -I - "$1" "$(dirname "$EXE")" "$CLIENT/server-ping.conf" "$DATA/ping.cache" <<'PY' 2>/dev/null || printf 'warn\tping: could not measure, the server list stays as it is\n'
+import concurrent.futures, ipaddress, os, re, shutil, socket, statistics, struct, subprocess, sys, time, zlib
+
+MODE, FOLDER, CONF, CACHE = sys.argv[1:5]
+HEADER = "Lineage2Ver413".encode("utf-16-le")
+# the public l2encdec key pair (acmi/L2crypt, MIT); files made with another key are left alone
+N = int("75b4d6de5c016544068a1acf125869f43d2e09fc55b8b1e289556daf9b8757635593446288b3653da1ce91c87bb1a5c1"
+        "8f16323495c55d7d72c0890a83f69bfd1fd9434eb1c02f3e4679edfa43309319070129c267c85604d87bb65bae205de3"
+        "707af1d2108881abb567c3b3d069ae67c3a4c6a3aa93d26413d4c66094ae2039", 16)
+READ, WRITE = 0x1d, int(
+    "30b4c2d798d47086145c75063c8e841e719776e400291d7838d3e6c4405b504c6a07f8fca27f32b86643d2649d1d5f12"
+    "4cdd0bf272f0909dd7352fe10a77b34d831043d9ae541f8263c6fe3d1c14c2f04e43a7253a6dda9a8c1562cbd493c1b6"
+    "31a1957618ad5dfe5ca28553f746e2fc6f2db816c7db223ec91e955081c1de65", 16)
+SUFFIX = re.compile(r" - (?:\d+ ms|offline)$")
+
+
+def out(text, level="info"):
+    print(f"{level}\t{text}", flush=True)
+
+
+def decrypt(data):
+    if data[:28] != HEADER:
+        raise ValueError("format")
+    plain = bytearray()
+    for i in range(28, len(data) - (len(data) - 28) % 128, 128):
+        block = pow(int.from_bytes(data[i:i + 128], "big"), READ, N).to_bytes(128, "big")
+        size = block[3]
+        if size > 124:
+            raise ValueError("key")
+        start = 128 - size - (124 - size) % 4
+        plain += block[start:start + size]
+    text = zlib.decompress(bytes(plain[4:]))
+    if len(text) != struct.unpack("<I", plain[:4])[0]:
+        raise ValueError("size")
+    return text
+
+
+def encrypt(text, like):
+    plain = struct.pack("<I", len(text)) + zlib.compress(text, 9)
+    data = bytearray(HEADER)
+    for i in range(0, len(plain), 124):
+        part = plain[i:i + 124]
+        block = bytearray(128)
+        block[3] = len(part)
+        start = 128 - len(part) - (124 - len(part)) % 4
+        block[start:start + len(part)] = part
+        data += pow(int.from_bytes(block, "big"), WRITE, N).to_bytes(128, "big")
+    tail = (len(like) - 28) % 128
+    return bytes(data + (like[-tail:] if tail else b""))
+
+
+def names_read(b):  # uint32 count, then uint32 id, uint32 flag, Unreal string
+    pos, rows = 4, []
+    for _ in range(struct.unpack_from("<I", b)[0]):
+        head = b[pos:pos + 8]
+        pos += 8
+        x = b[pos]
+        pos += 1
+        size, shift = x & 0x3F, 6
+        more = x & 0x40
+        while more:
+            y = b[pos]
+            pos += 1
+            size |= (y & 0x7F) << shift
+            shift += 7
+            more = y & 0x80
+        if x & 0x80:
+            name = b[pos:pos + 2 * size].decode("utf-16-le")
+            pos += 2 * size
+        else:
+            name = b[pos:pos + size].decode("latin-1")
+            pos += size
+        rows.append([head, name.rstrip("\0"), bool(x & 0x80)])
+    return rows, b[pos:]
+
+
+def names_write(rows, tail):
+    b = bytearray(struct.pack("<I", len(rows)))
+    for head, name, wide in rows:
+        size = len(name) + 1
+        raw = (name + "\0").encode("utf-16-le" if wide else "latin-1")
+        first = (0x80 if wide else 0) | (size & 0x3F)
+        size >>= 6
+        b += head
+        b.append(first | (0x40 if size else 0))
+        while size:
+            low = size & 0x7F
+            size >>= 7
+            b.append(low | (0x80 if size else 0))
+        b += raw
+    return bytes(b) + tail
+
+
+def lan_login():
+    """The login address of a client inside the server's own network."""
+    for f in os.listdir(FOLDER):
+        if f.lower() == "l2.ini":
+            try:
+                m = re.search(rb"^ServerAddr=([^\r\n]+)", decrypt(open(os.path.join(FOLDER, f), "rb").read()), re.M)
+                addr = m.group(1).decode().strip()
+                return addr if ipaddress.ip_address(addr).is_private else None
+            except Exception:
+                return None
+    return None
+
+
+def connect(addr, port, timeout):
+    start = time.perf_counter()
+    try:
+        socket.create_connection((addr, port), timeout).close()
+    except OSError:
+        return None
+    return (time.perf_counter() - start) * 1000
+
+
+def measure(host, port):
+    try:
+        addr = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+    except OSError:
+        return None, None
+    proxy = None
+    try:
+        ping = subprocess.run(["ping", "-n", "-q", "-c", "3", "-i", "0.3", "-W", "1", addr],
+                              capture_output=True, text=True, timeout=6, env={**os.environ, "LC_ALL": "C"})
+        m = re.search(r"= [\d.]+/([\d.]+)/", ping.stdout)
+        proxy = float(m.group(1)) if m else None
+    except (OSError, subprocess.SubprocessError):
+        pass
+    # the first connection can be held back for about 1 s by a DDoS filter: not counted
+    if connect(addr, port, 3) is None:
+        return None, proxy
+    times = []
+    for _ in range(2):
+        time.sleep(0.4)
+        t = connect(addr, port, 2)
+        if t is not None:
+            times.append(t)
+    return (statistics.mean(times) if times else None), proxy
+
+
+def main():
+    want = {}
+    for line in open(CONF, encoding="utf-8", errors="replace"):
+        m = re.match(r"\s*(\d+)\s*=\s*([A-Za-z0-9.-]+?)(?::(\d+))?\s*(?:#.*)?$", line)
+        if m:
+            want[int(m.group(1))] = (m.group(2), int(m.group(3) or 2106))
+    files = []
+    for f in sorted(os.listdir(FOLDER)):
+        if re.match(r"servername.*\.dat$", f, re.I):
+            path = os.path.join(FOLDER, f)
+            data = open(path, "rb").read()
+            try:
+                text = decrypt(data)
+                rows, tail = names_read(text)
+                if names_write(rows, tail) == text:
+                    files.append((path, data, text, rows, tail))
+            except Exception:
+                pass
+    if not want or not files:
+        out("ping: server-ping.conf has no entries, or the server names are not readable", "warn")
+        return
+
+    result, lan = {}, None
+    if MODE != "clear":
+        lan = lan_login()
+        if lan and MODE == "start":
+            out(f"ping: this client logs in at {lan} (LAN), so it does not go through a proxy")
+        else:
+            now, old = time.time(), {}
+            try:
+                for line in open(CACHE):
+                    key, stamp, total, proxy = line.split()
+                    if 0 <= now - float(stamp) < 60:
+                        old[key] = tuple(None if v == "-" else float(v) for v in (total, proxy))
+            except (OSError, ValueError):
+                pass
+            keys = {i: f"{h}:{p}" for i, (h, p) in want.items()}
+            todo = {i: v for i, v in want.items() if keys[i] not in old}
+            with concurrent.futures.ThreadPoolExecutor(8) as pool:
+                jobs = {i: pool.submit(measure, *v) for i, v in todo.items()}
+                result = {i: jobs[i].result() if i in jobs else old[keys[i]] for i in want}
+            if jobs:
+                with open(CACHE, "w") as f:
+                    for i, (total, proxy) in result.items():
+                        f.write(f"{keys[i]} {now:.0f} {'-' if total is None else f'{total:.1f}'} "
+                                f"{'-' if proxy is None else f'{proxy:.1f}'}\n")
+
+    if lan and MODE == "now":
+        out(f"ping: this client logs in at {lan} (LAN). From the server's own network the way through a proxy "
+            "usually can not be measured, use another one (phone hotspot)")
+    shown = set()
+    for path, data, text, rows, tail in files:
+        for row in rows:
+            entry = struct.unpack("<I", row[0][:4])[0]
+            if entry not in want:
+                continue
+            base = SUFFIX.sub("", row[1])
+            total, proxy = result.get(entry, (None, None))
+            if total is not None:
+                row[1] = f"{base} - {total:.0f} ms"
+                note = f"{total:.0f} ms"
+                if proxy is not None and proxy < total:
+                    note += f"  (you to the proxy {proxy:.0f}, proxy to the server {total - proxy:.0f})"
+            elif entry in result and proxy is None:
+                row[1], note = f"{base} - offline", "no answer"
+            else:
+                row[1] = base
+                note = f"the proxy answers ({proxy:.0f} ms), the server behind it does not" if entry in result else None
+            if note and entry not in shown:
+                shown.add(entry)
+                out(f"{base}: {note}")
+        new = names_write(rows, tail)
+        if new != text:
+            blob = encrypt(new, data)
+            if decrypt(blob) != new:
+                raise ValueError("self-check")
+            with open(path + ".new", "wb") as f:   # a new file: hardlinked copies stay as they are
+                f.write(blob)
+            shutil.copymode(path, path + ".new")
+            os.replace(path + ".new", path)
+
+
+main()
+PY
+    )
+}
+
 running_boxes() {  # windows of a client that run: "1 3" ... (default: this client)
     local data="${1:-$DATA}" b out=""
     for b in "" 2 3 4 5 6 7 8 9; do
@@ -956,6 +1204,16 @@ case "${1:-}" in
         if [ "${2:-}" = auto ]; then v=auto; else v=$(onoff "${2:-}"); fi
         [ -n "$v" ] || die "use --vkbasalt on, off or auto (default: on when vkBasalt is installed)"
         conf_set VKBASALT "$v"; settings; exit 0 ;;
+    --ping)
+        [ -f "$CLIENT/server-ping.conf" ] || die "this client has no server-ping.conf, so there is nothing to measure (README: \"Ping in the server list\")"
+        if [ -n "${2:-}" ]; then
+            v=$(onoff "$2"); [ -n "$v" ] || die "use --ping (measure now), --ping on or --ping off"
+            conf_set PING "$v"; settings
+            [ "$v" = on ] || server_ping clear
+        else
+            server_ping now
+        fi
+        exit 0 ;;
     --hud|--mangohud|--multi)
         v=$(onoff "${2:-}"); [ -n "$v" ] || die "use $1 on or $1 off"
         k=${1#--}; conf_set "${k^^}" "$v"; settings; exit 0 ;;
@@ -1067,4 +1325,5 @@ if [ -z "$BOX" ] && [ "$(conf_get UPDATER off)" = launch ]; then
     fi
     warn "--updater launch is set, but no updater was found in $CLIENT — starting L2.exe"
 fi
+[ "$(onoff "$(conf_get PING on)")" = off ] || server_ping start
 run_umu "$EXE"

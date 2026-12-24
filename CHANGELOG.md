@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.0 (2026-12-24)
+
+- **Ping in the game's server list:** a client that ships a `server-ping.conf` (entry = address) shows the player's own ping behind every server name, `My Server - EU - 48 ms`. It is the whole way player → proxy → server (a TCP connect that the server behind a forwarding proxy answers), measured before every start. `--ping` measures now and shows both parts (you → proxy, proxy → server), `--ping off` keeps the plain names. Clients without that file: nothing changes
+- `--settings` shows `PING` for such a client, `--settings --json` always has it
+
 ## 1.8.0 (2026-12-06)
 
 - **A name that is not in the server list is refused** (unless `--client` / `L2_CLIENT` gives the folder), with the closest registered name: `l2launch elmorlab --vkbasalt on` → "elmorlab is not in the server list. Did you mean L2ElmoreLab?". Before, a typo silently made a new, empty client with its own settings (and the script folder as client folder). `--add`, `--list`, `--remove`, `--help`, `--version` still take any name

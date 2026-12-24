@@ -201,6 +201,7 @@ l2launch L2Dion --sharpness 0.3    # sharpening (AMD CAS), 0 = off (0-1), defaul
 l2launch L2Dion --vkbasalt-key Pause   # key that switches the effect on/off, default Delete
 l2launch L2Dion --updater launch   # start the server's updater instead of L2.exe (see below)
 l2launch L2Dion --local-d3d9 off   # move the client's own d3d9.dll aside (black screen fix, see below)
+l2launch L2Dion --ping off         # no ping behind the server names (only for clients with a server-ping.conf, see below)
 l2launch L2Dion --exe system/l2.exe    # the exe by hand (default auto)
 l2launch L2Dion --title "My Server"    # name in messages and in the menu
 l2launch L2Dion --settings         # show what is set
@@ -249,7 +250,28 @@ l2launch L2Dion --local-d3d9 off    # rename it to d3d9.dll.l2launch-off before 
 l2launch L2Dion --local-d3d9 on     # default: leave it; also puts a moved file back
 ```
 
-Nothing is lost: what the antilag wrapper does (frame limit) is done by DXVK (`--fps`). The rename happens before every start and, with an updater, twice a second while the updater runs, because an update can bring the file back. This is the only time the script changes something in the client folder, and only if you set it.
+Nothing is lost: what the antilag wrapper does (frame limit) is done by DXVK (`--fps`). The rename happens before every start and, with an updater, twice a second while the updater runs, because an update can bring the file back. The script does this only if you set it.
+
+---
+
+## Ping in the server list
+
+The game's server list has no ping column. When a server has more than one way in (a proxy per region), the player should see which one is the best **for him**. If the client has a `server-ping.conf` in its root folder, the script measures every address before the start and writes the result behind the name:
+
+```
+My Server - EU - 48 ms
+My Server - EU (Backup) - 95 ms
+```
+
+```bash
+l2launch MyServer --ping           # measure now and show the parts
+# My Server - EU: 48 ms  (you to the proxy 28, proxy to the server 20)
+l2launch MyServer --ping off       # names without ping (saved), --ping on = default
+```
+
+What the number is: the time of a TCP connect to the login port. A proxy that only forwards the packets (DNAT) does not answer it, the game server behind it does, so the number is the **whole way**: you → proxy → server, not only the way to the proxy. A normal ping reaches only the proxy; the difference is the proxy → server part. If the proxy ends connections itself (HAProxy, a "TCP proxy" of a DDoS filter), the number is only the way to the proxy.
+
+It is measured once per start (3 connections per address, about 2 seconds, results kept for 60 seconds), not while you play. No answer at all = `offline`. If the proxy answers but the server behind it does not, the name stays without a number and the text output says so. A client that logs in at a private address (inside the server's own network) keeps the plain names, and `--updater launch` does not measure in window 1.
 
 ---
 
@@ -274,7 +296,7 @@ l2launch L2Dion
 
 **Why GE-Proton 9 and not 10:** the Classic clients we tested crash at login with Proton 10. 9-27 is the last 9.x, so it is pinned on purpose.
 
-**What it does not do:** by default it starts `L2.exe` directly, and a server's own launcher or updater runs only with `--update` or `--updater launch` (see above). The script does not patch or bypass anything in the client. The only change it can make in the client folder is renaming the client's own `d3d9.dll` with `--local-d3d9 off`.
+**What it does not do:** by default it starts `L2.exe` directly, and a server's own launcher or updater runs only with `--update` or `--updater launch` (see above). The script does not patch or bypass anything in the client. It can change two things in the client folder: rename the client's own `d3d9.dll` with `--local-d3d9 off`, and the server names in `ServerName*.dat` when the client ships a `server-ping.conf` (`--ping off` = never).
 
 ---
 
@@ -296,7 +318,7 @@ l2launch L2Dion
 
 `<name>` is the server name in lowercase letters and digits (`L2Dion` → `l2dion`).
 
-The script does not change the client folder, except `--local-d3d9 off` (renames `d3d9.dll`). The game and the server's updater write their own files there (options, key bindings, patches) like on Windows.
+The script does not change the client folder, except `--local-d3d9 off` (renames `d3d9.dll`) and the ping in the server names (`ServerName*.dat`, only with a `server-ping.conf`). The game and the server's updater write their own files there (options, key bindings, patches) like on Windows.
 
 **Remove everything:** `rm -rf ~/.local/share/l2launch ~/.config/l2launch ~/.local/bin/l2launch`, and per server `~/.local/share/<name> ~/.config/<name> ~/.local/share/applications/<name>*.desktop`. `~/.local/share/umu` is shared with other umu games (Lutris, Heroic, Faugus): delete it only if nothing else uses it.
 
@@ -349,7 +371,16 @@ You can ship the script with your client (way B):
 1. Rename it after your server (`l2myserver.sh`) and put it in the client root, next to `system/`.
 2. Add `l2myserver.png` (menu icon).
 3. Tell players to run `./l2myserver.sh --title "My Server"` once, or put a `launcher.conf` note in your guide. If your client needs its updater, tell them `--updater launch` (or `--update` before playing); if it ships its own `d3d9.dll`, `--local-d3d9 off`.
-4. Link this README for requirements and troubleshooting.
+4. More than one entry in the server list (a proxy per region)? Put a `server-ping.conf` in the client root, then every player sees his own ping behind each name:
+
+   ```
+   # entry in ServerName*.dat (= server id - 1) = address the players connect to[:port, default 2106]
+   1 = eu.example.org
+   2 = eu-backup.example.org
+   ```
+
+   Use DNS names, so an address can change without a new client. Your firewall sees 3 new connections per address and start. Works with a `ServerName*.dat` that is written with the l2encdec key; one with NCSOFT's original key is left as it is.
+5. Link this README for requirements and troubleshooting.
 
 Players then need nothing else from you for Linux. Players who already use way A just `l2launch --add l2myserver /path/to/client`.
 
