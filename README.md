@@ -12,7 +12,7 @@ Start a **Lineage II** client on Linux **without Steam**, on any distro.
 - **Server updater** (optional): run the client's own `Updater.exe` once with `--update`, or use it as the launcher with `--updater launch`.
 - **`--check`** tells you what your PC is missing before anything is downloaded.
 
-Written for the L2Nostos server (Classic 2.0 Saviors, First Age client), usable for other L2 clients of the same generation.
+Written for the L2Nostos server (Classic 2.0 Saviors, EU Classic 2.0 client), usable for other L2 clients of the same generation.
 
 | Version | State |
 |---|---|
@@ -202,6 +202,7 @@ l2launch L2Dion --vkbasalt-key Pause   # key that switches the effect on/off, de
 l2launch L2Dion --updater launch   # start the server's updater instead of L2.exe (see below)
 l2launch L2Dion --local-d3d9 off   # move the client's own d3d9.dll aside (black screen fix, see below)
 l2launch L2Dion --ping off         # no ping behind the server names (only for clients with a server-ping.conf, see below)
+l2launch L2Dion --ui 125           # size of windows and text in the game (only for clients that ship it, see below)
 l2launch L2Dion --exe system/l2.exe    # the exe by hand (default auto)
 l2launch L2Dion --title "My Server"    # name in messages and in the menu
 l2launch L2Dion --settings         # show what is set
@@ -275,6 +276,32 @@ It is measured once per start (3 connections per address, about 2 seconds, resul
 
 ---
 
+## Interface size
+
+Old L2 clients have no option for a bigger interface, so windows and text are tiny on a big monitor. A client can ship more sizes: a `ui-sizes.zip` and its own small start file next to `L2.exe` (L2Nostos does). Then there are two ways to choose, both do the same:
+
+- in the game (L2Nostos: the "tT" button at the chat), then close it and start it again
+- or from here, with the game closed:
+
+```bash
+l2launch MyServer --ui             # the size now, and which sizes the client has
+l2launch MyServer --ui 125         # from the next start
+```
+
+l2launch finds the start file by itself and starts it instead of `L2.exe`. It only writes your choice into the client's `WindowsInfo.ini`, the start file does the rest. Clients without `ui-sizes.zip`: nothing changes, `L2.exe` starts like before.
+
+**Two monitors with different sizes:** every start file remembers its own size, places of the windows and resolution. Make a copy of it with a minus in the name, and give it a name of its own in the server list:
+
+```bash
+cd ~/Games/MyServer
+cp system/MyServer.exe system/MyServer-2.exe
+l2launch --add MyServer2 "$PWD"
+l2launch MyServer2 --exe system/MyServer-2.exe
+l2launch MyServer2                 # monitor 2: start it once, then choose the size
+```
+
+---
+
 ## How it works
 
 ```
@@ -296,7 +323,7 @@ l2launch L2Dion
 
 **Why GE-Proton 9 and not 10:** the Classic clients we tested crash at login with Proton 10. 9-27 is the last 9.x, so it is pinned on purpose.
 
-**What it does not do:** by default it starts `L2.exe` directly, and a server's own launcher or updater runs only with `--update` or `--updater launch` (see above). The script does not patch or bypass anything in the client. It can change two things in the client folder: rename the client's own `d3d9.dll` with `--local-d3d9 off`, and the server names in `ServerName*.dat` when the client ships a `server-ping.conf` (`--ping off` = never).
+**What it does not do:** by default it starts `L2.exe` directly, and a server's own launcher or updater runs only with `--update` or `--updater launch` (see above). The script does not patch or bypass anything in the client. It can change three things in the client folder: rename the client's own `d3d9.dll` with `--local-d3d9 off`, note the interface size in `WindowsInfo.ini` with `--ui`, and the server names in `ServerName*.dat` when the client ships a `server-ping.conf` (`--ping off` = never).
 
 ---
 
@@ -318,7 +345,7 @@ l2launch L2Dion
 
 `<name>` is the server name in lowercase letters and digits (`L2Dion` → `l2dion`).
 
-The script does not change the client folder, except `--local-d3d9 off` (renames `d3d9.dll`) and the ping in the server names (`ServerName*.dat`, only with a `server-ping.conf`). The game and the server's updater write their own files there (options, key bindings, patches) like on Windows.
+The script does not change the client folder, except `--local-d3d9 off` (renames `d3d9.dll`), `--ui` (one line in `WindowsInfo.ini`) and the ping in the server names (`ServerName*.dat`, only with a `server-ping.conf`). The game and the server's updater write their own files there (options, key bindings, patches) like on Windows.
 
 **Remove everything:** `rm -rf ~/.local/share/l2launch ~/.config/l2launch ~/.local/bin/l2launch`, and per server `~/.local/share/<name> ~/.config/<name> ~/.local/share/applications/<name>*.desktop`. `~/.local/share/umu` is shared with other umu games (Lutris, Heroic, Faugus): delete it only if nothing else uses it.
 

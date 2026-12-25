@@ -55,6 +55,8 @@
 #   --ping on|off                    on (default): measure before every start and show it in the
 #                                    game, behind the server name. Only for clients that ship a
 #                                    server-ping.conf (see the README, "Ping in the server list")
+#   --ui 125                         size of windows and text in the game, --ui = show it. Only for
+#                                    clients that ship ui-sizes.zip (see the README, "Interface size")
 #   --title "My Server"              name in messages and in the menu
 #   --settings                       show the saved settings
 #
@@ -78,7 +80,7 @@
 #        ~/.local/share/umu/      (Steam Linux Runtime, downloaded by umu-run)
 set -euo pipefail
 
-L2LAUNCH_VERSION="1.9.0"
+L2LAUNCH_VERSION="1.10.0"
 
 GE_VER="GE-Proton9-27"
 GE_URL="https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${GE_VER}/${GE_VER}.tar.gz"
@@ -236,6 +238,11 @@ json_settings() {  # --json answer of --settings and of every setting command
         out+="$sep$(json_str "${k%%:*}"):$(json_str "$(conf_get "${k%%:*}" "${k#*:}")")"
         sep=","
     done
+    if ui_has; then
+        local now next list
+        IFS=$'\t' read -r now next list < <(ui_size get 2>/dev/null) || true
+        out+=",\"UI\":$(json_str "${next:-}"),\"UI_NOW\":$(json_str "${now:-}"),\"UI_SIZES\":$(json_str "${list:-}")"
+    fi
     printf '{"ok":true,%s,"conf":%s,"settings":{%s},"messages":%s}\n' \
         "$(json_head)" "$(json_str "$CONF")" "$out" "$(json_msgs)"
 }
@@ -327,6 +334,7 @@ settings() {
     echo "  VKBASALT = $(vkb_setting)$([ "$(vkb_setting)" != auto ] || echo " -> $(vkb_active) (on when the layer is installed)")   (saturation $(conf_get SATURATION 1.05), contrast $(conf_get CONTRAST 1.05), sharpness $(conf_get SHARPNESS 0.3), key $(conf_get VKBKEY Delete))"
     echo "  MULTI    = $(conf_get MULTI on)   (next start opens another window)"
     [ ! -f "$CLIENT/server-ping.conf" ] || echo "  PING     = $(conf_get PING on)   (behind the names in the game's server list)"
+    ! ui_has || echo "  UI       = $(ui_text)"
     echo "  UPDATER  = $(conf_get UPDATER off)   (exe: $(conf_get UPDATER_EXE auto))"
     echo "  LOCAL_D3D9 = $(conf_get LOCAL_D3D9 on)   (off = a d3d9.dll next to L2.exe is moved aside before every start)"
     echo "  EXE      = $(conf_get EXE auto)   (found: ${EXE:-none})"
@@ -343,10 +351,105 @@ use_box() {  # "" = window 1, 2-9 = boxes
 }
 use_box "$BOX"
 
+# ── interface size ──────────────────────────────────────────────────────────
+# A client can ship ui-sizes.zip and its own start file next to L2.exe (L2Nostos does). The player
+# chooses the size in the game or with --ui, both only note it in WindowsInfo.ini. The client's start
+# file writes the interface in that size before it starts L2.exe. This script does not touch these files.
+ui_starter() {  # system folder -> the client's start file, empty if it has none
+    local f
+    [ -f "$1/ui-sizes.zip" ] || return 0
+    for f in "$1"/*.[Ee][Xx][Ee]; do
+        # a name with a minus (L2Nostos-2.exe) is a start file for a second monitor, only with --exe
+        case "${f##*/}" in *-*|[Ll]2.*) continue ;; esac
+        # "l2start" in its version text (UTF-16)
+        if LC_ALL=C grep -qaP 'l\x002\x00s\x00t\x00a\x00r\x00t\x00' "$f" 2>/dev/null; then echo "$f"; return 0; fi
+    done
+    return 0
+}
+
+ui_has() { [ -n "${EXE:-}" ] && [ -f "$(dirname "$EXE")/ui-sizes.zip" ]; }
+
+ui_size() {  # get -> "now<TAB>chosen<TAB>all sizes", or: set <size>. An error is one line on stderr
+    python3 -I - "$EXE" "$@" <<'PY'
+import json, os, re, shutil, sys, zipfile
+
+exe, mode = sys.argv[1:3]
+folder = os.path.dirname(exe)
+
+
+def find(folder, name):
+    return next((os.path.join(folder, f) for f in os.listdir(folder) if f.lower() == name.lower()), None)
+
+
+def load(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except (OSError, TypeError):
+        return b""
+
+
+try:
+    with zipfile.ZipFile(os.path.join(folder, "ui-sizes.zip")) as z:
+        index = json.loads(z.read("index.json"))
+    section, key = index["section"], index["key"]
+    sizes = sorted((s for s in index["sizes"] if s.isdigit()), key=int)
+except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+    sys.exit("ui-sizes.zip can not be read")
+
+# more start files (L2Nostos-2.exe) have their own settings, only one set is in the system folder now
+name = os.path.splitext(os.path.basename(exe))[0].partition("-")[2]
+window = re.sub(r"[^A-Za-z0-9]", "", name) or "1"
+own = os.path.join(folder, "window-settings")
+try:
+    state = json.loads(load(os.path.join(own, "state.json")))
+    last, known = state["last"], state["sizes"]
+except (ValueError, KeyError, TypeError):
+    last, known = "1", {}
+if window != last and window not in known:
+    sys.exit(f"start {os.path.basename(exe)} once first, then it has its own size")
+path = find(folder, "WindowsInfo.ini") or os.path.join(folder, "WindowsInfo.ini")
+if window != last:
+    path = os.path.join(own, window, "WindowsInfo.ini")
+
+now = re.search(rb"\[(1\d\d)\]\0", load(find(folder, "Interface.xdat")))
+now = str(known.get(window) or (now.group(1).decode() if now else 100))
+info = load(path)
+line = re.compile(rb"(?im)^(\[%s\][^\[]*?^%s=)(\d+)" % (re.escape(section).encode(), re.escape(key).encode()))
+found = line.search(info)
+if mode == "get":
+    print(now, found.group(2).decode() if found else now, " ".join(sizes), sep="\t")
+    sys.exit()
+
+size = sys.argv[3]
+if size not in sizes:
+    sys.exit(f"this client has the sizes {' '.join(sizes)}")
+if found:
+    info = line.sub(rb"\g<1>" + size.encode(), info)
+else:
+    end = b"\n" if info and b"\r\n" not in info else b"\r\n"
+    info += (b"" if not info or info.endswith(b"\n") else end) + f"[{section}]".encode() + end + f"{key}={size}".encode() + end
+with open(path + ".new", "wb") as f:       # a new file: hardlinked copies stay as they are
+    f.write(info)
+if os.path.exists(path):
+    shutil.copymode(path, path + ".new")
+os.replace(path + ".new", path)
+PY
+}
+
+ui_text() {  # one line for --ui and --settings
+    local now next list
+    IFS=$'\t' read -r now next list < <(ui_size get 2>&1) || true
+    [ -n "${list:-}" ] || { echo "$now"; return 0; }
+    if [ "$now" = "$next" ]; then echo "$now %   (sizes: $list)"
+    else echo "$next % from the next start, now $now %   (sizes: $list)"; fi
+}
+
 find_exe() {  # system/L2.exe, any case (some clients ship l2.exe);
               # EU clients keep it in system-eu/ (their l2.ini says ../System-eu).
+              # A client with its own start file (interface sizes) is started with that one.
               # --exe <file> (saved as EXE) sets it by hand: relative to the client folder or absolute
-    local d f want
+    local d f s want
     want=$(conf_get EXE auto)
     if [ "$want" != auto ]; then
         [ "${want#/}" != "$want" ] || want="$CLIENT/$want"
@@ -356,7 +459,7 @@ find_exe() {  # system/L2.exe, any case (some clients ship l2.exe);
     for d in "$CLIENT"/[Ss]ystem "$CLIENT"/[Ss]ystem-*; do
         [ -d "$d" ] || continue
         for f in "$d"/*; do
-            case "${f##*/}" in [Ll]2.[Ee][Xx][Ee]) echo "$f"; return 0 ;; esac
+            case "${f##*/}" in [Ll]2.[Ee][Xx][Ee]) s=$(ui_starter "$d"); echo "${s:-$f}"; return 0 ;; esac
         done
     done
     return 1
@@ -1214,6 +1317,18 @@ case "${1:-}" in
             server_ping now
         fi
         exit 0 ;;
+    --ui)
+        ui_has || die "this client has only one interface size (README: \"Interface size\")"
+        v="${2:-}"
+        if [ -n "$v" ]; then
+            [[ "$v" =~ ^[0-9]+$ ]] || die "use --ui (show it) or --ui <size>, e.g. --ui 125"
+            ! any_running || die "close the game first (all windows), it writes this setting when it closes: $(basename "$SELF") --kill"
+            e=$(ui_size set "$v" 2>&1) || die "$e"
+            case "${EXE##*/}" in [Ll]2.[Ee][Xx][Ee])
+                warn "L2.exe is started directly, so the size does not change. Use the client's start file: --exe auto" ;;
+            esac
+        fi
+        say "interface size: $(ui_text)"; exit 0 ;;
     --hud|--mangohud|--multi)
         v=$(onoff "${2:-}"); [ -n "$v" ] || die "use $1 on or $1 off"
         k=${1#--}; conf_set "${k^^}" "$v"; settings; exit 0 ;;

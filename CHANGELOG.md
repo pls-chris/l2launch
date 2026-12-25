@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.0 (2026-12-25)
+
+- **Interface size:** `--ui 125` sets the size of windows and text for a client that ships more sizes (`ui-sizes.zip` and its own start file next to `L2.exe`), `--ui` shows it. The same setting as in the game. `--settings` shows `UI`, `--settings --json` has `UI`, `UI_NOW` and `UI_SIZES`
+- For such a client the start file is found and used by itself, `--exe` is not needed. Clients without `ui-sizes.zip`: nothing changes
+
 ## 1.9.0 (2026-12-24)
 
 - **Ping in the game's server list:** a client that ships a `server-ping.conf` (entry = address) shows the player's own ping behind every server name, `My Server - EU - 48 ms`. It is the whole way player → proxy → server (a TCP connect that the server behind a forwarding proxy answers), measured before every start. `--ping` measures now and shows both parts (you → proxy, proxy → server), `--ping off` keeps the plain names. Clients without that file: nothing changes
