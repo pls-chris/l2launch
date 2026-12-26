@@ -80,7 +80,7 @@
 #        ~/.local/share/umu/      (Steam Linux Runtime, downloaded by umu-run)
 set -euo pipefail
 
-L2LAUNCH_VERSION="1.10.0"
+L2LAUNCH_VERSION="1.10.1"
 
 GE_VER="GE-Proton9-27"
 GE_URL="https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${GE_VER}/${GE_VER}.tar.gz"
@@ -305,7 +305,7 @@ vkb_setting() {  # on | off | auto (default: auto = on when the vkBasalt layer i
 vkb_active() {  # on | off — what the next start does
     local v; v=$(vkb_setting)
     if [ "$v" = auto ]; then
-        local bits; bits=$(exe_bits "${EXE:-}")
+        local bits; bits=$(game_bits "${EXE:-}")
         if vkb_has "${bits:-32}"; then echo on; else echo off; fi
     else
         echo "$v"
@@ -475,6 +475,14 @@ exe_bits() {  # Windows exe -> 32 / 64 (PE "Machine" field), empty if unknown
     m=$(od -An -t x2 -j $((off + 4)) -N 2 "$1" 2>/dev/null | tr -d ' ')
     case "$m" in 014c|14c) echo 32 ;; 8664) echo 64 ;; esac
 }
+game_bits() {  # 32 / 64 of the game: a client's own start file can be 64-bit, then the L2.exe next to it counts
+    local f
+    [ -n "${1:-}" ] || return 0
+    for f in "$(dirname "$1")"/[Ll]2.[Ee][Xx][Ee]; do
+        [ -f "$f" ] && { exe_bits "$f"; return 0; }
+    done
+    exe_bits "$1"
+}
 
 exe_dotnet() {  # Windows exe -> true if it is a .NET program (CLR header = data directory 14)
     [ -f "$1" ] || return 1
@@ -536,7 +544,7 @@ check() {
     fi
 
     # Vulkan driver with the same bitness as L2.exe (DXVK runs inside the game)
-    local bits; bits=$(exe_bits "$EXE")
+    local bits; bits=$(game_bits "$EXE")
     CK[exe_bits]="$bits"
     [ -z "$bits" ] || CK[vulkan]=ok
     if [ -n "$bits" ] && ! vulkan_has "$bits"; then
@@ -849,7 +857,7 @@ run_umu() {  # args for umu-run
     local vkb; vkb=$(vkb_setting)
     [ "$vkb" != auto ] || vkb=$(vkb_active)     # auto: on when the layer is installed, else quietly off
     if [ "$vkb" = "on" ]; then
-        local bits; bits=$(exe_bits "$EXE")
+        local bits; bits=$(game_bits "$EXE")
         vkb_has "${bits:-32}" || { warn "vkBasalt is on, but no ${bits:-32}-bit vkBasalt layer was found (L2.exe is ${bits:-32}-bit) — the picture stays unchanged:"; vkb_hint "${bits:-32}"; }
         if VKBASALT_CONFIG_FILE=$(vkb_prepare); then
             export ENABLE_VKBASALT=1 VKBASALT_CONFIG_FILE

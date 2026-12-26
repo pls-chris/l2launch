@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.1 (2026-12-26)
+
+- A client's own start file can be 64-bit now. `--check` and the colour fix look at the `L2.exe` next to it,
+  so they still ask for the 32-bit Vulkan driver and the 32-bit vkBasalt.
+
 ## 1.10.0 (2026-12-25)
 
 - **Interface size:** `--ui 125` sets the size of windows and text for a client that ships more sizes (`ui-sizes.zip` and its own start file next to `L2.exe`), `--ui` shows it. The same setting as in the game. `--settings` shows `UI`, `--settings --json` has `UI`, `UI_NOW` and `UI_SIZES`
