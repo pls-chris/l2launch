@@ -80,7 +80,7 @@
 #        ~/.local/share/umu/      (Steam Linux Runtime, downloaded by umu-run)
 set -euo pipefail
 
-L2LAUNCH_VERSION="1.10.1"
+L2LAUNCH_VERSION="1.11.0"
 
 GE_VER="GE-Proton9-27"
 GE_URL="https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${GE_VER}/${GE_VER}.tar.gz"
@@ -899,10 +899,11 @@ run_umu() {  # args for umu-run
 #     # entry in ServerName*.dat (= server id - 1) = address the players connect to[:port]
 #     1 = eu.example.org
 #     2 = eu-backup.example.org
-# Before the start the time of a TCP connect to each address is measured and written behind
-# the entry's name in ServerName*.dat ("My Server - 48 ms"). Behind a proxy that forwards the
-# connection (DNAT, no own listener) the game server itself answers, so this is the whole way
-# player -> proxy -> server. A normal ping only reaches the proxy; both are printed.
+# Before the start the first packet of the game goes to each address (game port, default 7777),
+# with the protocol number -2: the client's own "are you there", the server closes the connection.
+# The time until then is written behind the entry's name in ServerName*.dat ("My Server - 48 ms"):
+# the whole way player -> proxy -> server. The time of a TCP connect is not enough, many mobile
+# networks answer that themselves. A normal ping only reaches the proxy; both are printed.
 # Few connections on purpose (3 per address, results kept for 60 s): servers limit new ones.
 server_ping() {  # start | now | clear
     local line
@@ -1016,13 +1017,32 @@ def lan_login():
     return None
 
 
-def connect(addr, port, timeout):
-    start = time.perf_counter()
+HELLO = struct.pack("<HBi264x", 271, 0x0E, -2)     # length, first packet of the game, protocol number, the rest empty
+
+
+def answer(addr, port, rest, limit):
+    """Time from the first packet to the answer (closed is an answer too). Before it the connection rests for a
+    moment, so that a network that answers the connect itself can finish its own way to the server."""
     try:
-        socket.create_connection((addr, port), timeout).close()
+        with socket.create_connection((addr, port), limit) as s:
+            end = time.monotonic() + rest
+            while (left := end - time.monotonic()) > 0:     # a login server speaks first, that is not the answer
+                s.settimeout(left)
+                try:
+                    if not s.recv(1024):
+                        return None
+                except socket.timeout:
+                    break
+            s.settimeout(limit)
+            start = time.perf_counter()
+            s.sendall(HELLO)
+            try:
+                s.recv(1024)
+            except ConnectionResetError:
+                pass
+            return (time.perf_counter() - start) * 1000
     except OSError:
         return None
-    return (time.perf_counter() - start) * 1000
 
 
 def measure(host, port):
@@ -1039,12 +1059,12 @@ def measure(host, port):
     except (OSError, subprocess.SubprocessError):
         pass
     # the first connection can be held back for about 1 s by a DDoS filter: not counted
-    if connect(addr, port, 3) is None:
+    if answer(addr, port, 0, 5) is None:
         return None, proxy
     times = []
     for _ in range(2):
-        time.sleep(0.4)
-        t = connect(addr, port, 2)
+        time.sleep(0.2)
+        t = answer(addr, port, 0.6, 3)
         if t is not None:
             times.append(t)
     return (statistics.mean(times) if times else None), proxy
@@ -1055,7 +1075,7 @@ def main():
     for line in open(CONF, encoding="utf-8", errors="replace"):
         m = re.match(r"\s*(\d+)\s*=\s*([A-Za-z0-9.-]+?)(?::(\d+))?\s*(?:#.*)?$", line)
         if m:
-            want[int(m.group(1))] = (m.group(2), int(m.group(3) or 2106))
+            want[int(m.group(1))] = (m.group(2), int(m.group(3) or 7777))
     files = []
     for f in sorted(os.listdir(FOLDER)):
         if re.match(r"servername.*\.dat$", f, re.I):

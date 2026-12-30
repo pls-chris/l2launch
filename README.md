@@ -270,9 +270,9 @@ l2launch MyServer --ping           # measure now and show the parts
 l2launch MyServer --ping off       # names without ping (saved), --ping on = default
 ```
 
-What the number is: the time of a TCP connect to the login port. A proxy that only forwards the packets (DNAT) does not answer it, the game server behind it does, so the number is the **whole way**: you → proxy → server, not only the way to the proxy. A normal ping reaches only the proxy; the difference is the proxy → server part. If the proxy ends connections itself (HAProxy, a "TCP proxy" of a DDoS filter), the number is only the way to the proxy.
+What the number is: the script sends the first packet of the game to the game port, with the protocol number -2. That is the client's own way to ask "are you there", and the server only closes the connection. The time until then is the **whole way**: you → proxy → server and back. A normal ping reaches only the proxy; the difference is the proxy → server part. The time of a TCP connect would not be enough: many mobile networks (and some DDoS filters) answer it themselves, and then every server looks near.
 
-It is measured once per start (3 connections per address, about 2 seconds, results kept for 60 seconds), not while you play. No answer at all = `offline`. If the proxy answers but the server behind it does not, the name stays without a number and the text output says so. A client that logs in at a private address (inside the server's own network) keeps the plain names, and `--updater launch` does not measure in window 1.
+It is measured once per start (3 connections per address, about 2 seconds, up to 5 when a server does not answer, results kept for 60 seconds), not while you play. No answer at all = `offline`. If the proxy answers but the server behind it does not, the name stays without a number and the text output says so. A client that logs in at a private address (inside the server's own network) keeps the plain names, and `--updater launch` does not measure in window 1.
 
 ---
 
@@ -401,12 +401,12 @@ You can ship the script with your client (way B):
 4. More than one entry in the server list (a proxy per region)? Put a `server-ping.conf` in the client root, then every player sees his own ping behind each name:
 
    ```
-   # entry in ServerName*.dat (= server id - 1) = address the players connect to[:port, default 2106]
+   # entry in ServerName*.dat (= server id - 1) = address the players connect to[:game port, default 7777]
    1 = eu.example.org
    2 = eu-backup.example.org
    ```
 
-   Use DNS names, so an address can change without a new client. Your firewall sees 3 new connections per address and start. Works with a `ServerName*.dat` that is written with the l2encdec key; one with NCSOFT's original key is left as it is.
+   Use DNS names, so an address can change without a new client. Your firewall sees 3 new connections per address and start, and the game server must close the connection for protocol number -2 (Mobius does). Works with a `ServerName*.dat` that is written with the l2encdec key; one with NCSOFT's original key is left as it is.
 5. Link this README for requirements and troubleshooting.
 
 Players then need nothing else from you for Linux. Players who already use way A just `l2launch --add l2myserver /path/to/client`.

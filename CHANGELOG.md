@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.11.0 (2026-12-30)
+
+- **The ping in the server list is honest now.** Before it was the time of a TCP connect, but many mobile networks
+  answer that themselves: then every server looked near, and a server that is down looked alive. Now the first packet
+  of the game goes to the server (protocol number -2, the client's own "are you there") and the time until the server
+  closes the connection counts
+- For server admins: `server-ping.conf` needs the **game port** now, default 7777 (before: the login port, 2106). A file
+  without ports needs no change when the game port is 7777
+
 ## 1.10.1 (2026-12-26)
 
 - A client's own start file can be 64-bit now. `--check` and the colour fix look at the `L2.exe` next to it,
