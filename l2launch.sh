@@ -2,45 +2,37 @@
 # l2launch — start a Lineage II client on Linux without Steam
 # https://github.com/pls-chris/l2launch   (MIT, pls-chris)
 #
-# Put this file in the client folder (next to system/, or system-eu/ on EU
-# clients), name it after the server (l2myserver.sh) and run it:
-#   ./l2myserver.sh                  play
-#   ./l2myserver.sh --check          only check this PC (nothing is downloaded)
-#   ./l2myserver.sh --desktop        add it to the application menu
-#   ./l2myserver.sh --winecfg        Wine settings of this client's prefix
-#   ./l2myserver.sh --reset-prefix   start with a new prefix (old one is kept aside)
-#   ./l2myserver.sh --kill           stop all windows of this client (also stuck starts and
-#                                    a game whose terminal was closed)
-#   ./l2myserver.sh --update         run the server's updater (Updater.exe / Launcher.exe in the
-#                                    client folder) once, then exit
+# First, once per server: give its client folder a name. That is the folder where
+# system/ is (system-eu/ on EU clients).
+#   l2launch --add L2Dion ~/Games/L2Dion   put it in your server list
+#   l2launch --list                        your servers, and which of them run
+#   l2launch --remove L2Dion               off the list (prefix and settings stay)
+#
+# Then, from any folder (<server> = the name you gave it):
+#   l2launch <server>                  play
+#   l2launch <server> --check          only check this PC (nothing is downloaded)
+#   l2launch <server> --desktop        add it to the application menu
+#   l2launch <server> --status         which windows of this client run
+#   l2launch <server> --kill           stop all its windows, also a start that hangs
+#   l2launch <server> --update         run the server's own updater once, then exit
+#   l2launch <server> --winecfg        Wine settings of this client's prefix
+#   l2launch <server> --reset-prefix   start with a new prefix (the old one is kept aside)
+#   l2launch --version
 #
 # More windows (multibox): start it again — while window 1 runs, the next start
 # opens window 2, then 3 ... (each with its own prefix). Same from the menu entry.
-#   ./l2myserver.sh --box 2          exactly window 2 (--box 2 --kill, --box 2 --desktop ...)
-#   ./l2myserver.sh --multi off      only one window: a 2nd start says "already running"
-#   ./l2myserver.sh --status         which windows of this client run
-#   ./l2myserver.sh --exe system/l2.exe   the client's exe by hand (default: auto)
-#   ./l2myserver.sh --version
+#   l2launch <server> --box 2          exactly window 2 (--box 2 --kill, --box 2 --desktop ...)
+#   l2launch <server> --multi off      only one window: a 2nd start says "already running"
 #
-# One script for many clients, from any folder (what the GUI does):
-#   l2launch.sh --add L2Dion ~/Games/L2Dion   put a client in the server list (once)
-#   l2launch.sh --list                        the server list (started without a client too)
-#   l2launch.sh --name L2Dion                 play it — any command works after --name X
-#   l2launch.sh L2Dion                        the same, shorter (l2launch.sh L2Dion --box 2 ...)
-#   l2launch.sh --remove L2Dion               off the list (prefix and settings stay)
-#   l2launch.sh --client ~/Games/L2Dion --name L2Dion   without the list
-#   (or L2_CLIENT=... L2_NAME=... l2launch.sh). Same name = same prefix and settings as a
-#   copy named L2Dion.sh in that folder.
-# For programs: --json makes --check, --settings, --status, --version and the setting
-# commands answer with one JSON object on stdout. No colour codes when the output is
-# not a terminal, or with NO_COLOR=1.
-#
-# Settings (saved per client, used on every start):
+# Settings, saved per server and used on every start, e.g.
+#   l2launch <server> --fps 144
+#   --settings                       show the saved settings
 #   --fps 144 | --fps off            frame limit, default 60
-#   --hud on|off                     fps counter in the corner (DXVK HUD)
-#   --mangohud on|off                MangoHud overlay (if installed)
-#   --vkbasalt on|off                colour fix: saturation/contrast + sharpening (vkBasalt layer,
-#                                    install it yourself, 64- and 32-bit; Delete = on/off in game)
+#   --hud on|off                     fps counter in the corner (DXVK HUD), default on
+#   --mangohud on|off                MangoHud overlay (if installed), default off
+#   --vkbasalt on|off|auto           colour fix: saturation/contrast + sharpening (vkBasalt layer,
+#                                    install it yourself, 64- and 32-bit; Delete = on/off in game).
+#                                    auto (default) = on when vkBasalt is installed
 #   --vkbasalt-key Delete            key that switches the effect on/off (X11 key name, e.g. Pause)
 #   --saturation 1.05                vkBasalt colour, 1.0 = unchanged (0.5-2.0), default 1.05
 #   --contrast 1.05                  vkBasalt contrast, 1.0 = unchanged (0.5-2.0), default 1.05
@@ -48,7 +40,9 @@
 #   --multi on|off                   next start opens another window (default on)
 #   --updater launch|off             launch: every start runs the server's updater instead of
 #                                    L2.exe, you press its start button (window 1 only)
-#   --updater-exe Updater.exe        which file is the updater (default: auto)
+#   --updater-exe Updater.exe        which file is the updater (default: auto = Updater.exe or
+#                                    Launcher.exe in the client folder)
+#   --exe system/l2.exe              which file is the game (default: auto)
 #   --local-d3d9 off|on              off: move a d3d9.dll next to L2.exe aside before every start
 #                                    (a server's d3d9 wrapper in front of DXVK = black screen)
 #   --ping                           ping of every entry in the game's server list, now
@@ -58,12 +52,21 @@
 #   --ui 125                         size of windows and text in the game, --ui = show it. Only for
 #                                    clients that ship ui-sizes.zip (see the README, "Interface size")
 #   --title "My Server"              name in messages and in the menu
-#   --settings                       show the saved settings
 #
-# The file name decides everything that belongs to one client: l2myserver.sh
-# -> prefix ~/.local/share/l2myserver/, settings ~/.config/l2myserver/,
-# window class steam_app_l2myserver. Several clients = several copies with
-# different names. Proton and umu are shared and downloaded only once.
+# The name decides everything that belongs to one server. L2Dion:
+# prefix ~/.local/share/l2dion/, settings ~/.config/l2dion/, window class
+# steam_app_l2dion. Proton and umu are shared and downloaded only once.
+#
+# Other ways to start:
+#   l2launch --client ~/Games/L2Dion --name L2Dion   without the server list
+#                                    (or L2_CLIENT=... L2_NAME=... l2launch)
+#   ./l2dion.sh                      a copy of this script in the client folder, named after the
+#                                    server: the same as "l2launch L2Dion", with the same prefix
+#                                    and settings. For server owners who ship it with the client
+#
+# For programs: --json makes --check, --settings, --status, --list, --version and the
+# setting commands answer with one JSON object on stdout. No colour codes when the
+# output is not a terminal, or with NO_COLOR=1.
 #
 # What it does: downloads GE-Proton9-27 and umu-launcher once (pinned versions,
 # checksums checked), keeps its own Wine prefix per client and starts
@@ -72,7 +75,7 @@
 # launcher/updater runs only with --update or --updater launch.
 #
 # Environment variables override the settings for one start:
-#   L2_FPS=off  L2_HUD=on  L2_MANGOHUD=on  L2_VKBASALT=on  L2_CLIENT=/path/to/client  L2_NAME=name
+#   L2_FPS=off  L2_HUD=off  L2_MANGOHUD=on  L2_VKBASALT=off, e.g. L2_FPS=off l2launch <server>
 #
 # Files: ~/.local/share/l2launch/ (Proton, umu — shared; GE-Proton9-27 from Steam's
 #                                  compatibilitytools.d is used instead if you have it)
@@ -80,7 +83,7 @@
 #        ~/.local/share/umu/      (Steam Linux Runtime, downloaded by umu-run)
 set -euo pipefail
 
-L2LAUNCH_VERSION="1.11.0"
+L2LAUNCH_VERSION="1.11.1"
 
 GE_VER="GE-Proton9-27"
 GE_URL="https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${GE_VER}/${GE_VER}.tar.gz"
@@ -121,7 +124,7 @@ while [ $# -gt 0 ]; do
                   OPT_NAME="$1"; shift ;;
     esac
 done
-# Name: --name, else the script's file name (l2myserver.sh -> l2myserver).
+# Name: --name, else the script's file name (l2dion.sh -> l2dion).
 # NAME keeps only a-z 0-9 (umu needs that for the window class).
 clean_name() { printf '%s' "$1" | tr -cd 'A-Za-z0-9 ._-' | cut -c1-40; }
 norm_name()  { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9'; }
@@ -157,7 +160,7 @@ reg_write() {  # name folder — add or replace (folder empty = remove)
     mkdir -p "$(dirname "$REG")"
     tmp=$(mktemp "$REG.XXXXXX")
     {
-        echo "# l2launch server list — change with l2launch.sh --add / --remove"
+        echo "# l2launch server list — change with l2launch --add / --remove"
         while IFS= read -r line; do
             [ "$(norm_name "${line%%=*}")" = "$want" ] || echo "$line"
         done < <(reg_lines)
@@ -172,6 +175,35 @@ if [ -z "$OPT_CLIENT" ] && [ -n "$OPT_NAME" ] && OPT_CLIENT=$(reg_get "$NAME"); 
     BASE="$(reg_name "$NAME")"
 fi
 CLIENT="$(readlink -f "${OPT_CLIENT:-$(dirname "$SELF")}")"
+
+# How to call this client again, for --help and the messages: "l2launch L2Dion", or
+# "./l2dion.sh" for a copy in the client folder.
+quoted() { case "$1" in *\ *) printf '"%s"' "$1" ;; *) printf '%s' "$1" ;; esac; }
+PROG="$(basename "$SELF")"
+if [ "$REG_HIT" = 0 ] && [ -n "$OPT_CLIENT" ]; then
+    CALL="$PROG --client \"$CLIENT\" --name $(quoted "$BASE")"
+elif [ -n "$OPT_NAME" ]; then
+    CALL="$PROG $(quoted "$BASE")"
+elif [[ "$PROG" =~ ^l2launch(\.sh)?$ ]]; then
+    CALL="$PROG"
+else
+    CALL="./$PROG"
+fi
+
+help_text() {  # the comment at the top of this file, with the name that this script or client has
+    local text prog="$PROG" server="<server>"
+    text=$(sed -n '2,/^set -euo/p' "$SELF" | sed '$d; s/^# \{0,1\}//')
+    if [ "${CALL#./}" != "$CALL" ]; then        # a copy: no server list, the file is the server
+        text=$(sed '/^First, once per server/,/^$/d; s/^Then, from any folder .*/In the client folder:/; s/^  l2launch --version/  l2launch <server> --version/' <<< "$text")
+        text="${text//l2launch <server>/$CALL}"
+        prog="l2launch"
+    elif [ -n "$OPT_NAME" ]; then
+        server="$(quoted "$BASE")"
+    fi
+    text="${text//l2launch <server>/$prog $server}"
+    text="${text//  l2launch --/  $prog --}"
+    printf '%s\n' "$text"
+}
 
 SHARE="${XDG_DATA_HOME:-$HOME/.local/share}"
 TOOLS="$SHARE/l2launch"                 # Proton + umu, shared by every copy
@@ -267,7 +299,7 @@ conf_get() {  # key default — plain KEY=value lines, the file is never execute
 
 conf_set() {  # key value
     mkdir -p "$(dirname "$CONF")"
-    [ -f "$CONF" ] || printf '# l2launch settings for %s — change with %s --fps / --hud / --vkbasalt / --updater / --local-d3d9 / --title ... (see --help)\n' "$NAME" "$(basename "$SELF")" > "$CONF"
+    [ -f "$CONF" ] || printf '# l2launch settings for %s — change with %s --fps / --hud / --vkbasalt / --updater / --local-d3d9 / --title ... (see --help)\n' "$NAME" "$CALL" > "$CONF"
     # no sed with the value in it: a value with / (paths) would break the s/// command
     local tmp; tmp=$(mktemp "$CONF.XXXXXX")
     grep -v "^$1=" "$CONF" > "$tmp" || true
@@ -314,7 +346,7 @@ vkb_active() {  # on | off — what the next start does
 
 vkb_note() {  # after changing a colour setting: remind that vkBasalt must be on + game restarted
     if [ "$(vkb_active)" != on ]; then
-        warn "vkBasalt is off, so this setting does nothing yet — turn it on: ./$(basename "$SELF") --vkbasalt on"
+        warn "vkBasalt is off, so this setting does nothing yet — turn it on: $CALL --vkbasalt on"
     else
         say "used from the next game start (restart the game if it runs)"
     fi
@@ -583,9 +615,9 @@ check() {
         if [ "$(conf_get EXE auto)" != auto ]; then
             warn "the exe set with --exe ($(conf_get EXE auto)) does not exist in $CLIENT — fix it: --exe <file> or --exe auto"
         elif [ -n "$OPT_NAME" ] && [ "$REG_HIT" = 0 ] && [ -z "${L2_CLIENT:-${L2NOSTOS_CLIENT:-}}" ] && [ "$CLIENT" = "$(dirname "$SELF")" ]; then
-            warn "$BASE is not in the server list — add it: $(basename "$SELF") --add \"$BASE\" <client folder> (list: --list)"
+            warn "$BASE is not in the server list — add it: $PROG --add \"$BASE\" <client folder> (list: --list)"
         elif [ ! -d "$CLIENT" ]; then
-            warn "client folder $CLIENT does not exist — moved? Register it again: $(basename "$SELF") --add \"$BASE\" <folder>"
+            warn "client folder $CLIENT does not exist — moved? Register it again: $PROG --add \"$BASE\" <folder>"
         else
             warn "no system/L2.exe (or system-eu/L2.exe) in $CLIENT — put this script in the client folder, register the client with --add <name> <folder>, or set the exe with --exe"
         fi
@@ -599,7 +631,7 @@ check() {
             say "${d3d#"$CLIENT"/}: moved aside before every start (--local-d3d9 off)"
         else
             warn "${d3d#"$CLIENT"/} is the client's own D3D9 wrapper, loaded in front of DXVK."
-            warn "  If the game window stays black: ./$(basename "$SELF") --local-d3d9 off"
+            warn "  If the game window stays black: $CALL --local-d3d9 off"
         fi
     fi
 
@@ -1188,7 +1220,7 @@ list_clients() {  # the server list with folder, title and running windows
             "$(json_str "$L2LAUNCH_VERSION")" "$(json_str "$REG")" "$json" "$(json_msgs)"
         JSON_DONE=1
     elif [ "$any" = 0 ]; then
-        echo "  (empty — add one: $(basename "$SELF") --add <name> <client folder>)"
+        echo "  (empty — add one: $PROG --add <name> <client folder>)"
     fi
 }
 
@@ -1209,8 +1241,8 @@ status() {
 
 desktop() {
     local app="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-    # icon: <name>2.png for --box 2 ..., else <name>.png — the lowercase name (l2myserver.png)
-    # or exactly the script's name (L2MyServer.png for L2MyServer.sh)
+    # icon: <name>2.png for --box 2 ..., else <name>.png — the lowercase name (l2dion.png)
+    # or exactly the name (L2Dion.png for L2Dion)
     local icon="" f
     for f in "$CLIENT/$NAME$BOX.png" "$CLIENT/$BASE$BOX.png" "$CLIENT/$NAME.png" "$CLIENT/$BASE.png"; do
         [ -f "$f" ] && { icon="$f"; break; }
@@ -1269,12 +1301,12 @@ if [ -n "$OPT_NAME" ] && [ "$REG_HIT" = 0 ] && [ -z "$OPT_CLIENT" ]; then
         --add|--list|--remove|--help|-h|--version) ;;
         *)
             near=$(suggest_name "$OPT_NAME")
-            die "$OPT_NAME is not in the server list.${near:+ Did you mean $near? ($(basename "$SELF") $near ...)} Your servers: $(basename "$SELF") --list. A new one: $(basename "$SELF") --add \"$OPT_NAME\" <client folder>" ;;
+            die "$OPT_NAME is not in the server list.${near:+ Did you mean $near? ($PROG $(quoted "$near") ...)} Your servers: $PROG --list. A new one: $PROG --add \"$OPT_NAME\" <client folder>" ;;
     esac
 fi
 
 case "${1:-}" in
-    -h|--help)    sed -n '2,/^set -euo/p' "$SELF" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)    help_text; exit 0 ;;
     --version)
         if [ "$JSON" = 1 ]; then
             printf '{"ok":true,"version":%s,"ge_proton":%s,"umu":%s}\n' "$(json_str "$L2LAUNCH_VERSION")" \
@@ -1296,12 +1328,12 @@ case "${1:-}" in
         if [ -n "$old" ] && [ "$old" != "$dir" ]; then say "$n: folder changed ($old -> $dir)"; else say "added $n: $dir"; fi
         CLIENT="$dir" CONF="${XDG_CONFIG_HOME:-$HOME/.config}/$(norm_name "$n")/launcher.conf"
         EXE="$(find_exe || true)"
-        [ -n "$EXE" ] || warn "no system/L2.exe (or system-eu/L2.exe) in $dir — set it: $(basename "$SELF") --name \"$n\" --exe <file>"
+        [ -n "$EXE" ] || warn "no system/L2.exe (or system-eu/L2.exe) in $dir — set it: $PROG $(quoted "$n") --exe <file>"
         [ ! -d "$SHARE/$(norm_name "$n")" ] || say "uses the existing prefix and settings of $(norm_name "$n")"
-        say "start it from anywhere: $(basename "$SELF") --name \"$n\""
+        say "start it from anywhere: $PROG $(quoted "$n")"
         list_clients; exit 0 ;;
     --remove)
-        n=$(reg_name "${2:-}") || die "${2:-(no name)} is not in the server list ($(basename "$SELF") --list)"
+        n=$(reg_name "${2:-}") || die "${2:-(no name)} is not in the server list ($PROG --list)"
         reg_write "$n" ""
         say "removed $n from the list. Its prefix and settings stay (~/.local/share/$(norm_name "$n"), ~/.config/$(norm_name "$n")); delete them by hand if you want"
         list_clients; exit 0 ;;
@@ -1350,7 +1382,7 @@ case "${1:-}" in
         v="${2:-}"
         if [ -n "$v" ]; then
             [[ "$v" =~ ^[0-9]+$ ]] || die "use --ui (show it) or --ui <size>, e.g. --ui 125"
-            ! any_running || die "close the game first (all windows), it writes this setting when it closes: $(basename "$SELF") --kill"
+            ! any_running || die "close the game first (all windows), it writes this setting when it closes: $CALL --kill"
             e=$(ui_size set "$v" 2>&1) || die "$e"
             case "${EXE##*/}" in [Ll]2.[Ee][Xx][Ee])
                 warn "L2.exe is started directly, so the size does not change. Use the client's start file: --exe auto" ;;
@@ -1387,11 +1419,11 @@ case "${1:-}" in
         fi
         conf_set UPDATER_EXE "$v"; settings; exit 0 ;;
     --update)
-        [ "$BOX_SET" = 0 ] || die "the updater runs only in window 1's prefix: ./$(basename "$SELF") --update"
+        [ "$BOX_SET" = 0 ] || die "the updater runs only in window 1's prefix: $CALL --update"
         check || die "fix the warnings above first"
         upd=$(find_updater)
         [ -n "$upd" ] || die "no updater found in $CLIENT (Updater.exe / Launcher.exe) — set it with --updater-exe <file>"
-        ! any_running || die "close the game first (all windows), the updater changes files it uses: ./$(basename "$SELF") --kill"
+        ! any_running || die "close the game first (all windows), the updater changes files it uses: $CALL --kill"
         get_proton; get_umu
         d3d9_aside
         run_updater "$upd" "$DATA/last-update.log" && rc=0 || rc=$?
@@ -1434,7 +1466,7 @@ if [ -z "$EXE" ] && [ -z "$OPT_NAME" ] && [ -z "$OPT_CLIENT" ] && [ -n "$(reg_li
    && [ "$(conf_get EXE auto)" = auto ]; then
     [ "$JSON" = 1 ] || say "no client in $CLIENT — your servers:"
     list_clients
-    [ "$JSON" = 1 ] || say "start one: $(basename "$SELF") --name <name>"
+    [ "$JSON" = 1 ] || say "start one: $PROG <server>"
     exit 1
 fi
 
@@ -1443,7 +1475,7 @@ fi
 # Without --box (and MULTI on) the next free window is used instead.
 if [ -n "$(running_pids)" ]; then
     if [ "$BOX_SET" = 1 ] || [ "$(onoff "$(conf_get MULTI on)")" != on ]; then
-        die "already running (look on your other workspaces/monitors). To stop it: ./$(basename "$SELF")${BOX:+ --box $BOX} --kill"
+        die "already running (look on your other workspaces/monitors). To stop it: $CALL${BOX:+ --box $BOX} --kill"
     fi
     for b in 2 3 4 5 6 7 8 9 none; do
         [ "$b" = none ] && die "all 9 windows are running"
@@ -1452,7 +1484,7 @@ if [ -n "$(running_pids)" ]; then
     [ -d "$PREFIX" ] || say "window $BOX: first start makes its own Wine prefix, about a minute"
 fi
 
-check || die "fix the warnings above first (./$(basename "$SELF") --check)"
+check || die "fix the warnings above first ($CALL --check)"
 get_proton
 get_umu
 d3d9_aside

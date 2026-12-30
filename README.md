@@ -1,5 +1,8 @@
 # l2launch
 
+[![Latest release](https://img.shields.io/github/v/release/pls-chris/l2launch?label=latest%20release)](https://github.com/pls-chris/l2launch/releases/latest)
+[![shellcheck](https://github.com/pls-chris/l2launch/actions/workflows/shellcheck.yml/badge.svg)](https://github.com/pls-chris/l2launch/actions/workflows/shellcheck.yml)
+
 Start a **Lineage II** client on Linux **without Steam**, on any distro.
 
 - No Wine, Proton, Lutris or Steam to install. The first start downloads everything into your home folder.
@@ -24,8 +27,6 @@ Written for the L2Nostos server (Classic 2.0 Saviors, EU Classic 2.0 client), us
 
 ## Quick start (command line)
 
-### A) One launcher for all your servers (recommended)
-
 Install the script once, register your clients, start them by name:
 
 ```bash
@@ -44,25 +45,12 @@ l2launch L2Nostos --desktop                               # add it to the applic
 - The first start takes some minutes (about 650 MB download), then every start is fast.
 - Paths with spaces go in quotes, and inside quotes write `$HOME/…`, not `~/…`.
 - `~/.local/bin` is in the `PATH` on most distros. If `l2launch` is "command not found", use `~/.local/bin/l2launch` or add the folder to your `PATH`.
-- The script's own name doesn't matter here (`l2launch` or `l2launch.sh`); the server name you give with `--add` decides everything.
+- `L2Nostos` and `L2Dion` are examples. The name you give with `--add` is the name for every other command, and it decides the prefix and the settings.
+- `l2launch --help` shows all commands, `l2launch L2Dion --help` shows them with your server's name.
 
-### B) A copy in the client folder (one server, or to ship with a client)
+**Menu icon:** put a PNG named like the server next to `system/` in the client folder (`l2dion.png`, or with the exact capitals, `L2Dion.png`). `--desktop` says which icon it used.
 
-```bash
-cd /path/to/your/L2/client                    # the folder where system/ is
-curl -LO https://raw.githubusercontent.com/pls-chris/l2launch/main/l2launch.sh
-mv l2launch.sh l2myserver.sh                  # name it after the server
-chmod +x l2myserver.sh
-./l2myserver.sh --check
-./l2myserver.sh                               # play
-./l2myserver.sh --desktop
-```
-
-Here the **file name** is the server name. Everything else in this README works the same: where it says `l2launch L2Dion <command>`, write `./l2myserver.sh <command>`.
-
-Both ways can be mixed. **Same name = same client**: `l2launch --add l2myserver /path/to/client` uses the prefix and settings that `l2myserver.sh` already made, nothing is set up again.
-
-**Menu icon:** put a PNG named like the server next to `system/` in the client folder (`l2myserver.png`, or with the exact capitals, `L2MyServer.png`). `--desktop` says which icon it used.
+You have a server and want to ship the script with your client? See [For server owners](#for-server-owners).
 
 ---
 
@@ -70,7 +58,7 @@ Both ways can be mixed. **Same name = same client**: `l2launch --add l2myserver 
 
 A GTK4/libadwaita app on top of this script: your server list on the left, and Play, + Window, Kill, Update, Check and the settings as buttons and switches. It uses the same server list and settings as the command line (`--list --json`, `--check --json` …), so both can be used side by side.
 
-*Not released yet.* Progress: `gui/` in this repository.
+*Not released yet.*
 
 ---
 
@@ -128,9 +116,9 @@ curl -L -o ~/.local/bin/l2launch https://raw.githubusercontent.com/pls-chris/l2l
 l2launch --version
 ```
 
-(For a copy in a client folder: the same with its own name, e.g. `-o l2myserver.sh`.)
+(For a copy in a client folder: the same with its own name, e.g. `-o l2dion.sh`.)
 
-Right after a new release, `raw.githubusercontent.com` can still give the old file for about 5 minutes (cache). If `--version` shows the old number, wait, or download the release tag directly: `…/pls-chris/l2launch/v1.7.1/l2launch.sh` (the tag instead of `main`). The [Releases](https://github.com/pls-chris/l2launch/releases) and [CHANGELOG](CHANGELOG.md) say what changed.
+Right after a new release, `raw.githubusercontent.com` can still give the old file for about 5 minutes (cache). If `--version` shows the old number, wait, or download the release tag directly: `…/pls-chris/l2launch/v1.11.1/l2launch.sh` (the tag instead of `main`). The [Releases](https://github.com/pls-chris/l2launch/releases) and [CHANGELOG](CHANGELOG.md) say what changed.
 
 ---
 
@@ -313,7 +301,7 @@ l2launch L2Dion
                  └─ system/L2.exe
 ```
 
-1. **Client.** The name gives the client folder (server list, or the script's own folder for a copy), the prefix and the settings.
+1. **Client.** The name gives the client folder (server list, or the script's own folder for a copy in a client folder), the prefix and the settings.
 2. **Check.** It checks the list in "What your PC needs" and says what is missing.
 3. **Download, once.** It downloads GE-Proton9-27 (~450 MB from GitHub) and umu-launcher 1.4.4 (~0.5 MB). Both versions and their checksums are fixed in the script. A damaged or changed download is refused. If Steam already has GE-Proton9-27 in `compatibilitytools.d`, that one is used.
 4. **Runtime, once.** On the first start umu-run downloads Valve's Steam Linux Runtime (~200 MB from repo.steampowered.com). Proton runs inside it, so the game sees the same libraries on every distro.
@@ -331,7 +319,7 @@ l2launch L2Dion
 
 | Folder | What | Size |
 |---|---|---|
-| `~/.local/bin/l2launch` | the script (way A; or a copy in the client folder, way B) | 50 KB |
+| `~/.local/bin/l2launch` | the script | 70 KB |
 | `~/.config/l2launch/clients.conf` | your server list | tiny |
 | `~/.local/share/l2launch/GE-Proton9-27` | Proton (shared). If Steam already has GE-Proton9-27 in `~/.steam/root/compatibilitytools.d/`, that one is used and this folder stays empty | 1.3 GB |
 | `~/.local/share/l2launch/umu-1.4.4` | umu-run (shared) | 0.5 MB |
@@ -393,11 +381,21 @@ hl.window_rule({
 
 ## For server owners
 
-You can ship the script with your client (way B):
+You can ship the script with your client. A copy in the client folder needs no server list: the **file name** is the server name.
 
-1. Rename it after your server (`l2myserver.sh`) and put it in the client root, next to `system/`.
-2. Add `l2myserver.png` (menu icon).
-3. Tell players to run `./l2myserver.sh --title "My Server"` once, or put a `launcher.conf` note in your guide. If your client needs its updater, tell them `--updater launch` (or `--update` before playing); if it ships its own `d3d9.dll`, `--local-d3d9 off`.
+```bash
+cd /path/to/your/client                       # the folder where system/ is
+curl -L -o l2myserver.sh https://raw.githubusercontent.com/pls-chris/l2launch/main/l2launch.sh
+chmod +x l2myserver.sh
+./l2myserver.sh --check
+./l2myserver.sh                               # play
+```
+
+`./l2myserver.sh --help` shows the commands with that name. Everything else in this README works the same: where it says `l2launch L2Dion <command>`, it is `./l2myserver.sh <command>`.
+
+1. Name the copy after your server, only small letters and digits (`l2myserver.sh`).
+2. Add `l2myserver.png` next to it (menu icon).
+3. Tell players to run `./l2myserver.sh --title "My Server"` once. If your client needs its updater, tell them `--updater launch` (or `--update` before playing); if it ships its own `d3d9.dll`, `--local-d3d9 off`.
 4. More than one entry in the server list (a proxy per region)? Put a `server-ping.conf` in the client root, then every player sees his own ping behind each name:
 
    ```
@@ -409,7 +407,7 @@ You can ship the script with your client (way B):
    Use DNS names, so an address can change without a new client. Your firewall sees 3 new connections per address and start, and the game server must close the connection for protocol number -2 (Mobius does). Works with a `ServerName*.dat` that is written with the l2encdec key; one with NCSOFT's original key is left as it is.
 5. Link this README for requirements and troubleshooting.
 
-Players then need nothing else from you for Linux. Players who already use way A just `l2launch --add l2myserver /path/to/client`.
+Players then need nothing else from you for Linux. Players who have `l2launch` already just add your client to their list: `l2launch --add MyServer /path/to/client`. **Same name = same client:** both ways use the same prefix and settings, so nothing is set up again.
 
 ---
 

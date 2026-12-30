@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.1 (2026-12-30)
+
+- `--help` shows the commands the way you type them: `l2launch <server> --check`. Before it was written for a copy in the client folder (`./l2myserver.sh --check`), also when the script is installed as `l2launch`. With a server name (`l2launch L2Dion --help`) it shows that name, and a copy in a client folder shows its own file name
+- The messages do the same: "add one: `l2launch --add ...`", "to stop it: `l2launch L2Dion --kill`"
+- `--help` has the defaults of `--hud` (on) and `--vkbasalt` (auto), and `--status` and `--exe` at the right place
+- README: the quick start has only one way now, the copy in a client folder is in *For server owners*
+
 ## 1.11.0 (2026-12-30)
 
 - **The ping in the server list is honest now.** Before it was the time of a TCP connect, but many mobile networks
